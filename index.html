@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pool chlorine simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, ordered, one thing at a time
+   IDEA: the poolside test kit. Chlorine is DPD pink, pH is phenol-red orange, everywhere
+   PICTURE: one trend at a time, probe line only; extra layers are opt-in
+   COLOUR and TYPE: white ground, deep ink, pool teal for controls and the actual-water line; Atkinson Hyperlegible Next
+   LAYOUT: pool switch, two readings, one chart, a summary sentence, then folded sections */
+:root{color-scheme:light dark;
+--ground:light-dark(#ffffff,#0f1a1d);--ink:light-dark(#16262b,#e6eef0);--quiet:light-dark(#5f7177,#93a6ab);
+--rule:light-dark(#dce6e8,#24363b);--tint:light-dark(#f2f8f8,#15252a);--water:light-dark(#0e7c86,#4cc3ce);
+--dpd:light-dark(#b81d73,#f06ab4);--phenol:light-dark(#c95f17,#f2a25b);--alarm:#d3261a;--gas:light-dark(#8a989c,#7d8f94)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.55 "Atkinson Hyperlegible Next","Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:880px;margin:0 auto;padding:clamp(18px,4vw,40px) max(4vw,14px) 56px}
+h1{font-size:clamp(26px,4vw,34px);line-height:1.1;font-weight:700;margin:0 0 4px;letter-spacing:-.01em}
+.lede{color:var(--quiet);margin:0 0 22px;max-width:60ch}
+.num{font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--rule);background:var(--ground);cursor:pointer;font-weight:600}
+button:hover{border-color:var(--quiet)}
+button.go{background:var(--water);border-color:var(--water);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+
+/* pool switch: one segmented control */
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--rule);border-radius:12px;padding:4px;gap:4px;margin-bottom:18px}
+.seg button{border:0;border-radius:9px;text-align:left;padding:8px 12px;min-height:56px;font-weight:600;background:transparent}
+.seg button[aria-pressed=true]{background:var(--tint);box-shadow:inset 0 0 0 1px var(--rule)}
+.seg small{display:block;font-weight:400;font-size:14px;color:var(--quiet)}
+.seg small b{font-weight:600}.seg small.warn b{color:var(--alarm)}
+
+/* the two readings */
+.readings{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px}
+.reading{background:var(--tint);border-radius:14px;padding:14px 16px}
+.reading .lab{font-size:15px;color:var(--quiet)}
+.reading .val{display:block;font-size:clamp(36px,7vw,48px);line-height:1.05;font-weight:700;margin:2px 0 4px}
+.reading .val small{font-size:16px;font-weight:600;color:var(--quiet);margin-left:4px}
+.reading.cl .val{color:var(--dpd)}.reading.ph .val{color:var(--phenol)}
+.reading.warn .val{color:var(--alarm)}
+.reading .sub{font-size:14px;color:var(--quiet);margin:0}
+
+/* chart */
+.charthead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--rule)}
+.tabs button{border:0;border-radius:0;background:none;border-bottom:3px solid transparent;margin-bottom:-1px;padding:0 14px;color:var(--quiet)}
+.tabs button[aria-selected=true]{color:var(--ink)}
+.tabs button[data-view=cl][aria-selected=true]{border-bottom-color:var(--dpd)}
+.tabs button[data-view=ph][aria-selected=true]{border-bottom-color:var(--phenol)}
+.toggles{display:flex;flex-wrap:wrap;gap:4px 14px}
+.chk{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--water);margin:0}
+.fig{position:relative;height:clamp(260px,42vw,360px)}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--quiet);margin:6px 0 0}
+.key i{display:inline-block;width:18px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.key i.dash{background:repeating-linear-gradient(90deg,currentColor 0 5px,transparent 5px 9px)!important;height:2px}
+
+/* controls under the chart */
+.controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;margin:16px 0 6px}
+.bathers{display:flex;align-items:center;gap:8px}
+.bathers .lab{font-size:15px;color:var(--quiet);margin-right:4px}
+.bathers .count{font-size:28px;font-weight:700;min-width:2.2ch;text-align:center}
+.bathers button.sq{width:48px;padding:0;font-size:22px}
+.play{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.speeds{display:flex;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.speeds button{border:0;border-radius:0;min-width:52px;padding:0 10px;font-weight:600;color:var(--quiet);background:none}
+.speeds button+button{border-left:1px solid var(--rule)}
+.speeds button[aria-pressed=true]{background:var(--ink);color:var(--ground)}
+
+.summary{margin:14px 0 0;max-width:68ch}
+.more{margin-top:4px}
+.more summary,.fold>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--water);font-weight:600;list-style:none}
+.more summary::-webkit-details-marker,.fold>summary::-webkit-details-marker{display:none}
+.more summary::before,.fold>summary::before{content:"";width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);margin:0 12px 0 4px;transition:transform .15s}
+.more[open] summary::before,.fold[open]>summary::before{transform:rotate(45deg)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:4px 24px;margin:0 0 8px;padding:0;list-style:none;font-size:15px}
+.facts li{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--rule);padding:6px 0}
+.facts span{color:var(--quiet)}
+
+/* folded sections */
+h2{font-size:21px;font-weight:700;margin:36px 0 2px}
+.h2note{color:var(--quiet);margin:0 0 8px;font-size:15px}
+.fold{border-top:1px solid var(--rule)}
+.fold:last-of-type{border-bottom:1px solid var(--rule)}
+.fold>summary{color:var(--ink);padding:6px 0;min-height:60px;align-items:center}
+.fold>summary .t{display:block;font-weight:700}
+.fold>summary .v{display:block;font-weight:400;font-size:14px;color:var(--quiet)}
+.fold>summary::before{color:var(--quiet);align-self:center}
+.fold .body{padding:2px 0 18px 28px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px 16px}
+label.f{display:block;font-size:14px;color:var(--quiet)}
+label.f input,label.f select{display:block;width:100%;min-height:44px;margin-top:4px;padding:0 10px;border:1px solid var(--rule);border-radius:10px;background:var(--ground);font-size:16px;color:var(--ink)}
+.hide{display:none!important}
+.adv{margin-top:10px}
+.adv summary{min-height:44px;color:var(--water)}
+.rowbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.note{font-size:14px;color:var(--quiet);margin:8px 0 0;max-width:68ch}
+
+/* auto-tune */
+.res{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0}
+.res th,.res td{padding:8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+.res th:first-child,.res td:first-child{text-align:left;white-space:normal}
+.res th{font-weight:600;color:var(--quiet);font-size:14px}
+.res .zero{color:var(--quiet)}
+.scroll{overflow-x:auto}
+.tuned{padding:14px 0;border-top:1px solid var(--rule)}
+.tuned h3{font-size:18px;margin:0}
+.prose p{max-width:68ch;margin:0 0 10px}.prose a{color:var(--water)}
+@media(max-width:560px){.readings{gap:8px}.reading{padding:12px}.seg button{padding:6px 8px}.fold .body{padding-left:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Pool chlorine simulator</h1>
+  <p class="lede">Three pools on a Dulcomarin-style controller with ProCal granule dosing and CO₂ pH control. Add bathers or change a setting and watch the loop respond.</p>
+
+  <div class="seg" id="pools" role="group" aria-label="Pool"></div>
+
+  <div class="readings">
+    <div class="reading cl" id="rCl"><span class="lab">Free chlorine</span><span class="val num" id="vCl">–</span><p class="sub num" id="sCl"></p></div>
+    <div class="reading ph" id="rPh"><span class="lab">pH</span><span class="val num" id="vPh">–</span><p class="sub num" id="sPh"></p></div>
+  </div>
+
+  <div class="charthead">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-view="cl" aria-selected="true">Chlorine</button>
+      <button role="tab" data-view="ph" aria-selected="false">pH</button>
+    </div>
+    <div class="toggles">
+      <label class="chk"><input type="checkbox" id="tActual"> Actual water</label>
+      <label class="chk"><input type="checkbox" id="tDose" checked> Dosing</label>
+      <label class="chk"><input type="checkbox" id="tBath" checked> Bathers</label>
+    </div>
+  </div>
+  <div class="fig"><canvas id="cv" role="img" aria-label="Trend for the selected pool"></canvas></div>
+  <div class="key" id="key"></div>
+
+  <div class="controls">
+    <div class="bathers">
+      <span class="lab">Bathers</span>
+      <button class="sq" id="bMinus" aria-label="One bather out">−</button>
+      <span class="count num" id="bCount" aria-live="polite">0</span>
+      <button class="sq" id="bPlus" aria-label="One bather in">+</button>
+      <button id="bStep"></button>
+      <button id="bEmpty">Empty</button>
+    </div>
+    <div class="play">
+      <button id="play" class="go">Pause</button>
+      <div class="speeds" role="group" aria-label="Speed, simulated minutes per second">
+        <button data-speed="2" title="2 simulated minutes per second">2×</button><button data-speed="10" aria-pressed="true" title="10 simulated minutes per second">10×</button><button data-speed="30" title="30 simulated minutes per second">30×</button><button data-speed="60" title="1 simulated hour per second">60×</button>
+      </div>
+    </div>
+  </div>
+
+  <p class="note" style="margin-top:2px">Speed is simulated minutes per real second.</p>
+  <p class="summary" id="summary">Collecting data…</p>
+  <details class="more"><summary>More numbers</summary><ul class="facts num" id="facts"></ul></details>
+
+  <h2 id="setTitle">Settings</h2>
+  <p class="h2note">Changes apply straight away and are remembered on this device.</p>
+  <div id="groups"></div>
+
+  <h2>Auto-tune</h2>
+  <details class="fold" id="tuneFold"><summary><span><span class="t">Find PID gains automatically</span><span class="v">Stress-tests settings against a busy day on four versions of the plant</span></span></summary>
+    <div class="body">
+      <p class="note" style="margin-top:0">Each loop runs the same 24-hour test day: an empty night, a busy day peaking after school, and a 20-minute rush at 3 pm. That day runs as modelled, with slower lags and a stronger feeder, with a weaker feeder and busier water, and with noisy probes. The search keeps the gains with the best worst case. Seeds are fixed, so the same settings always give the same answer. Gains it can't use end up at ≈ 0.</p>
+      <label class="chk"><input type="checkbox" id="cmpD" checked> Also find the best settings without D</label>
+      <div class="rowbtns"><button id="tuneSel" class="go">Tune this pool</button><button id="tuneAll">Tune all three pools</button></div>
+      <p class="note" id="tuneStatus" aria-live="polite">About a minute per pool on a computer, longer on a phone. The simulator keeps running.</p>
+      <div id="tuneOut"></div>
+    </div>
+  </details>
+
+  <h2>About the model</h2>
+  <details class="fold"><summary><span><span class="t">How it works and where the numbers come from</span><span class="v">Controller, feeder, lags, demand, chemistry and probes</span></span></summary>
+    <div class="body prose">
+      <p><b>Controller.</b> P: output = basic load + (set point − probe) ÷ Xp × 100%. PID adds an integral (Tn) and a filtered derivative on the measurement (Tv). Two-point switches fully on below set point minus half the hysteresis and off above set point plus half. Output is clamped to 0–100% and capped by Max. limit if that's above 0.</p>
+      <p><b>Feeder.</b> Output sets the ON time of each PWM cycle. ON times shorter than Min. ON are saved up and released as one minimum pulse. Granule rate × available chlorine gives grams of chlorine per second ON, and each pulse varies randomly.</p>
+      <p><b>Lag.</b> Granules travel for the transport delay, dissolve over the dissolution time, and mix into the pool over the mixing time. The probes see the water after the sample-line delay and their own response time.</p>
+      <p><b>Demand.</b> A steady background demand, plus decay proportional to chlorine level, plus each bather's demand in grams per hour divided by pool volume. 1 g of chlorine in 1 m³ is 1 mg/L.</p>
+      <p><b>pH.</b> pH = pK1 + log(bicarbonate ÷ dissolved CO₂). Total alkalinity sets the bicarbonate. CO₂ gas lowers pH without changing alkalinity, and aeration strips CO₂ out, which pushes pH up. Hypochlorite arriving is a base, and chlorine used up releases acid. Active HOCl = free chlorine ÷ (1 + 10^(pH − pKa)).</p>
+      <p><b>Probes.</b> The chlorine probe responds to HOCl and slowly loses sensitivity, so it reads low over time. The pH probe drifts. With pH compensation on, the chlorine reading is corrected using the measured pH, so a pH probe error becomes a chlorine error. Turn on Actual water to see the real water next to what the probes report.</p>
+      <p><b>Defaults.</b> Set points and Xp for the spa (4.2 and 6) and leisure pool (2.5 and 3) are your current settings. The 25 m pool's 2.5 and 3 are assumed. Volumes (12, 76 and 660 m³) and CO₂ flows (8 and 10 L/min) are your figures. Feeder rates, lags and background demand are tuned so the old trends roughly match. Bather demand is about 4 g of chlorine per bather-hour in pools and about 9 g in a hot spa, and calcium hypochlorite is taken as 65% available chlorine. Probe drift rates, alkalinity and pH settings are assumptions.</p>
+      <p>Sources: <a href="https://par.nsf.gov/servlets/purl/10086463">chlorine used per bather (Journal of Water and Health)</a> and <a href="https://www.troublefreepool.com/threads/chlorine-consumption-per-bather.86509">a hot spa rule of thumb</a>.</p>
+    </div>
+  </details>
+</div>
+<script id="core">
+const DT=5;
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function randnFrom(r){let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+const qn=m=>Math.max(1,Math.round(m*60/DT));
+const pK1=T=>6.58-0.0092*T;
+const co2eq=T=>{const K=273.15+T;return 0.034*Math.exp(2400*(1/K-1/298.15))*0.00042*1000};
+const hfrac=(ph,T)=>{const K=T+273.15,pKa=3000/K-10.0686+0.0253*K;return 1/(1+Math.pow(10,ph-pKa))};
+function pwm(s,k,u,cyc,minOn){let on=u/100*cyc;if(on<minOn){s[k+'owed']+=on;if(minOn>0&&s[k+'owed']>=minOn){on=minOn;s[k+'owed']-=minOn}else on=0}else s[k+'owed']=0;return on}
+// generic PID in Dulcomarin form: u = basic + Kp*(e + (1/Tn)∫e + Tv*d(-PV)/dt), Kp = 100/Xp
+function pidStep(s,k,e,pv,o,cyc){
+  const Kp=100/o.xp;let D=0;
+  if(o.tv>0){const sl=(pv-s[k+'last'])/cyc;s[k+'D']=0.7*s[k+'D']+0.3*(-Kp*o.tv*60*sl);D=s[k+'D']}else s[k+'D']=0;
+  s[k+'last']=pv;
+  if(o.tn>0){const ui=s[k+'I']+Kp*e*cyc/(o.tn*60);if(!((o.basic||0)+Kp*e+ui+D>100&&e>0))s[k+'I']=Math.max(-30,Math.min(100,ui))}else s[k+'I']=0;
+  return (o.basic||0)+Kp*e+s[k+'I']+D;
+}
+function newState(p,seed){
+  const alk=p.ta/50,co2=alk/Math.pow(10,p.phsp-pK1(p.temp));
+  return {rng:mulberry32(seed==null?(Math.random()*1e9|0):seed),clErr:(p.clcal||0)/100,phErr:p.phcal||0,t:0,C:p.sp,probe:p.sp,clI:0,clD:0,cllast:p.sp,clowed:0,on2p:false,
+    feedQ:new Array(qn(p.td)).fill(0),fi:0,sampQ:new Array(qn(p.ts)).fill([p.sp,p.phsp]),si:0,d1:0,d2:0,mx:0,b:0,left:0,mult:1,cyc:0,u:0,dosed:0,
+    alk,co2,cmx:0,ph:p.phsp,phProbe:p.phsp,phI:0,phD:0,phlast:p.phsp,phowed:0,left2:0,cyc2:0,u2:0,co2used:0,shown:p.sp,hist:[]};
+}
+function step(s,p){
+  const R=s.rng;
+  if(s.feedQ.length!==qn(p.td)){s.feedQ=new Array(qn(p.td)).fill(0);s.fi=0}
+  if(s.sampQ.length!==qn(p.ts)){s.sampQ=new Array(qn(p.ts)).fill([s.C,s.ph]);s.si=0}
+  if(s.cyc<=0){
+    let u;
+    if(p.mode==='manual')u=p.manual;
+    else if(p.mode==='2p'){if(s.probe<p.sp-p.hyst/2)s.on2p=true;else if(s.probe>p.sp+p.hyst/2)s.on2p=false;u=s.on2p?100:0}
+    else{const pv=s.probe+p.noise*randnFrom(R);u=pidStep(s,'cl',p.sp-pv,pv,{xp:p.xp,tn:p.mode==='pid'?p.tn:0,tv:p.mode==='pid'?p.tv:0,basic:p.basic},p.cycle)}
+    u=Math.max(0,Math.min(100,u));if(p.maxlim>0)u=Math.min(u,p.maxlim);s.u=u;
+    s.left=pwm(s,'cl',u,p.cycle,p.minOn);s.mult=Math.max(0.1,1+p.var/100*randnFrom(R));s.cyc=p.cycle;
+  }
+  s.cyc-=DT;
+  if(s.cyc2<=0){
+    const phv=s.phProbe+(p.phnoise||0.005)*randnFrom(R);const u2=Math.max(0,Math.min(100,pidStep(s,'ph',phv-p.phsp,-phv,{xp:p.phxp,tn:p.phtn,tv:p.phtv||0},p.phcyc)));
+    s.u2=u2;s.left2=pwm(s,'ph',u2,p.phcyc,p.phmin);s.cyc2=p.phcyc;
+  }
+  s.cyc2-=DT;
+  let g=0;if(s.left>0){const d=Math.min(DT,s.left);s.left-=d;const kg=p.cap/3600*d*s.mult;s.dosed+=kg;g=kg*1000*p.avail/100}
+  const arr=s.feedQ[s.fi];s.feedQ[s.fi]=g;s.fi=(s.fi+1)%s.feedQ.length;
+  const t1=Math.max(.2,p.dis*.6)*60,t2=Math.max(.2,p.dis*.4)*60,tm=Math.max(.2,p.mix)*60;
+  s.d1+=arr;let f=s.d1*DT/t1;s.d1-=f;s.d2+=f;f=s.d2*DT/t2;s.d2-=f;s.mx+=f;f=s.mx*DT/tm;s.mx-=f;
+  const clIn=f/p.vol;
+  const demand=(p.z0+p.k1/100*s.C+s.b*p.gb/p.vol)*(s.C/(s.C+0.1))/3600*DT;
+  s.C=Math.max(0,s.C+clIn-demand);
+  const baseIn=clIn/70.9,acidOut=demand/70.9;
+  s.alk=Math.max(0.05,s.alk+baseIn-acidOut);s.co2=s.co2-baseIn+acidOut;
+  let co2mol=0;if(s.left2>0){const d=Math.min(DT,s.left2);s.left2-=d;co2mol=p.co2/60*d*p.abs/100/24.0;s.co2used+=p.co2/60*d}
+  s.cmx+=co2mol;const fc=s.cmx*DT/tm;s.cmx-=fc;s.co2+=fc/p.vol;
+  s.co2-=p.kout/3600*DT*(s.co2-co2eq(p.temp));s.co2=Math.max(1e-4,s.co2);
+  s.ph=pK1(p.temp)+Math.log10(s.alk/s.co2);
+  s.clErr-=(p.cldrift||0)/100/86400*DT;s.phErr+=(p.phdrift||0)/86400*DT;
+  const old=s.sampQ[s.si];s.sampQ[s.si]=[s.C,s.ph];s.si=(s.si+1)%s.sampQ.length;
+  // amperometric probe sees HOCl, scaled by its sensitivity error; compensation divides by the HOCl share at the MEASURED pH
+  const raw=Math.max(0,1+s.clErr)*old[0]*hfrac(old[1],p.temp)/hfrac(p.comp==='off'?p.phsp:old[1]+s.phErr,p.temp);
+  s.probe+=(raw-s.probe)*DT/(Math.max(.2,p.tp)*60);
+  s.phProbe+=(old[1]+s.phErr-s.phProbe)*DT/30;
+  s.t+=DT;
+}
+// ---------- automated tuner ----------
+// a fixed, busy day of bathers for each pool (count by hour, 0:00-23:00), as a fraction of a "peak" that scales with pool size
+const DAY=[0,0,0,0,0,0,.15,.35,.25,.2,.3,.45,.6,.5,.4,.55,.9,1,.8,.6,.45,.2,0,0];
+const PEAK={spa:8,leisure:45,lap:90};
+function bathersAt(id,min){const h=Math.floor(min/60)%24,b=Math.round(DAY[h]*PEAK[id]);
+  // stress: a sudden rush (peak +50%) for 20 minutes mid-afternoon
+  return (min%1440>=15*60&&min%1440<15*60+20)?Math.round(PEAK[id]*1.5):b}
+const VARIANTS=[
+  {name:'As modelled',f:p=>p},
+  {name:'Slower and stronger',f:p=>({...p,td:p.td*1.5,dis:p.dis*1.5,mix:p.mix*1.5,cap:p.cap*1.3,co2:p.co2*1.3})},
+  {name:'Weaker and busier',f:p=>({...p,cap:p.cap*0.7,co2:p.co2*0.7,z0:p.z0*1.3,gb:p.gb*1.3,kout:p.kout*1.3})},
+  {name:'Noisy probes',f:p=>({...p,noise:p.noise*5,phnoise:0.025,var:p.var*2})}
+];
+const SEEDS=[11,29];
+function runDay(id,p,seed){
+  const s=newState(p,seed);const W=4*3600/DT,N=24*3600/DT;
+  for(let i=0;i<W;i++)step(s,p);
+  let n=0,eCl=0,lo=0,hi=0,chat=0,ePh=0,phOut=0,chat2=0,lastU=s.u,lastU2=s.u2,minC=99,maxC=0,minPh=99,maxPh=0,startKg=s.dosed,startCo2=s.co2used;
+  for(let i=0;i<N;i++){
+    if(i%12===0)s.b=bathersAt(id,i*DT/60);
+    step(s,p);
+    if(i%12===11){n++;const c=s.C;eCl+=Math.abs(c-p.sp);if(c<p.lo)lo++;if(c>p.hi)hi++;chat+=Math.abs(s.u-lastU);lastU=s.u;
+      ePh+=Math.abs(s.ph-p.phsp);if(Math.abs(s.ph-p.phsp)>0.3)phOut++;chat2+=Math.abs(s.u2-lastU2);lastU2=s.u2;
+      minC=Math.min(minC,c);maxC=Math.max(maxC,c);minPh=Math.min(minPh,s.ph);maxPh=Math.max(maxPh,s.ph)}
+  }
+  return {eCl:eCl/n,lo:lo/n,hi:hi/n,chat:chat/n,ePh:ePh/n,phOut:phOut/n,chat2:chat2/n,minC,maxC,minPh,maxPh,kg:s.dosed-startKg,co2:(s.co2used-startCo2)*1.83/1000};
+}
+function scoreRun(r,p,loop){
+  return loop==='cl'? r.eCl/p.sp+20*r.lo+5*r.hi+0.002*r.chat
+                    : r.ePh/0.1+20*r.phOut+0.002*r.chat2;
+}
+function evaluate(id,p,loop){
+  const per=VARIANTS.map(v=>{const q=v.f(p);const rs=SEEDS.map(sd=>runDay(id,q,sd));
+    const J=rs.reduce((a,r)=>a+scoreRun(r,q,loop),0)/rs.length;
+    const avg=k=>rs.reduce((a,r)=>a+r[k],0)/rs.length;
+    return {name:v.name,J,eCl:avg('eCl'),lo:avg('lo'),hi:avg('hi'),ePh:avg('ePh'),phOut:avg('phOut'),
+      minC:Math.min(...rs.map(r=>r.minC)),maxC:Math.max(...rs.map(r=>r.maxC)),minPh:Math.min(...rs.map(r=>r.minPh)),maxPh:Math.max(...rs.map(r=>r.maxPh)),kg:avg('kg'),co2:avg('co2')}});
+  const mean=per.reduce((a,v)=>a+v.J,0)/per.length,worst=Math.max(...per.map(v=>v.J));
+  return {J:0.5*(mean+worst),per};
+}
+// gains <-> Dulcomarin settings. Kp in % per unit, Ki in % per unit per minute, Kd in % per (unit per minute)
+const BOUNDS={cl:{kp:[0.5,200],ki:[1e-4,5],kd:[1e-3,5000]},ph:{kp:[5,5000],ki:[1e-3,50],kd:[1e-2,20000]}};
+function toSettings(g){const xp=100/g.kp,tn=g.kp/g.ki,tv=g.kd/g.kp;return {xp,tn,tv}}
+function apply(p,loop,g,floors){
+  const b=BOUNDS[loop],s=toSettings(g),offI=g.ki<=b.ki[0]*1.01,offD=g.kd<=b.kd[0]*1.01;
+  return loop==='cl'?{...p,mode:'pid',xp:s.xp,tn:offI?0:s.tn,tv:offD?0:s.tv}:{...p,phxp:s.xp,phtn:offI?0:s.tn,phtv:offD?0:s.tv};
+}
+function tune(id,p,loop,progress,noD){
+  const b=BOUNDS[loop],L=Math.log10,keys=['kp','ki','kd'];
+  const lo=keys.map(k=>L(b[k][0])),hi=keys.map(k=>L(b[k][1]));
+  const cache=new Map();let evals=0;
+  const f=x=>{const key=x.map(v=>v.toFixed(3)).join(',');if(cache.has(key))return cache.get(key);
+    const g={kp:10**x[0],ki:10**x[1],kd:10**x[2]};const r=evaluate(id,apply(p,loop,g),loop);evals++;if(progress)progress(evals);cache.set(key,r.J);return r.J};
+  // 1) coarse grid, including the "off" floor for I and D
+  const gkp=[],gki=[lo[1]],gkd=[lo[2]];
+  for(let i=0;i<7;i++)gkp.push(lo[0]+(hi[0]-lo[0])*i/6);
+  for(let i=0;i<4;i++)gki.push(lo[1]+1+(hi[1]-lo[1]-1)*i/3);
+  for(let i=0;i<3;i++)gkd.push(lo[2]+1+(hi[2]-lo[2]-1)*i/2);
+  let best=null,bJ=Infinity;
+  for(const a of gkp)for(const c of gki)for(const d of (noD?[lo[2]]:gkd)){const x=[a,c,d],J=f(x);if(J<bJ){bJ=J;best=x}}
+  // 2) deterministic pattern search in log space, halving the step until 0.03 decades
+  let stepSz=0.5;
+  while(stepSz>=0.03){let improved=false;
+    for(let dim=0;dim<(noD?2:3);dim++)for(const sg of [1,-1]){const x=best.slice();x[dim]=Math.min(hi[dim],Math.max(lo[dim],x[dim]+sg*stepSz));const J=f(x);if(J<bJ-1e-9){bJ=J;best=x;improved=true}}
+    if(!improved)stepSz/=2}
+  const g={kp:10**best[0],ki:10**best[1],kd:10**best[2]};
+  return {gains:g,offI:g.ki<=b.ki[0]*1.01,offD:g.kd<=b.kd[0]*1.01,settings:toSettings(g),J:bJ,evals,detail:evaluate(id,apply(p,loop,g),loop)};
+}
+</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const WIN=480;
+const stepUI=(s,p)=>{step(s,p);if(s.t%60===0){s.shown=Math.max(0,s.probe+p.noise*randnFrom(s.rng));s.hist.push({t:s.t/60,tc:s.C,tph:s.ph,c:s.shown,u:s.u,b:s.b,k:s.dosed,ph:s.phProbe,u2:s.u2,g:s.co2used});if(s.hist.length>WIN+2)s.hist.shift()}};
+const COMMON={mode:'p',basic:0,tn:120,tv:0,maxlim:0,manual:10,hyst:0.4,cycle:60,minOn:5,var:15,avail:65,ts:1,tp:2,noise:0.02,clcal:0,cldrift:0.5,phcal:0,phdrift:0.01,
+  phsp:7.4,phxp:0.5,phtn:0,phtv:0,phcyc:60,phmin:5,abs:70,ta:100,comp:'on'};
+const DEF={
+  spa:{...COMMON,sp:4.2,xp:6,vol:12,cap:0.9,td:8,dis:10,mix:2,z0:2.5,k1:10,gb:9,temp:38,lo:3.0,hi:7.1,co2:8,kout:3},
+  leisure:{...COMMON,sp:2.5,xp:3,vol:76,cap:2.5,td:8,dis:12,mix:15,z0:1.0,k1:5,gb:4,temp:30,lo:1.0,hi:5.4,co2:10,kout:0.6},
+  lap:{...COMMON,sp:2.5,xp:3,vol:660,cap:13,td:8,dis:12,mix:30,z0:0.25,k1:3,gb:4,temp:28,lo:0.9,hi:5.9,co2:10,kout:0.08}};
+const META={spa:{name:'Spa',step:2,max:12},leisure:{name:'Leisure pool',step:5,max:60},lap:{name:'25 m pool',step:10,max:250}};
+const IDS=['spa','leisure','lap'];
+const MODES={p:'P-control',pid:'PID control',  '2p':'Two-point',manual:'Manual'};
+// [key,label,step,show-only-in-mode] ; groups have main and advanced fields
+const GROUPS=[
+ {id:'cl',t:'Chlorine control',sum:p=>`${MODES[p.mode]}, set point ${p.sp} mg/L, Xp ${p.xp}`+(p.mode==='pid'?`, Tn ${p.tn||'off'}, Tv ${p.tv||'off'}`:''),
+  main:[['mode','Control type','mode'],['sp','Set point (mg/L)',0.1],['xp','Xp (mg/L)',0.5],['tn','Tn, integral (min, 0 = off)',10,'pid'],['tv','Tv, derivative (min, 0 = off)',0.5,'pid'],['hyst','Hysteresis (mg/L)',0.1,'2p'],['manual','Manual output (%)',1,'manual']],
+  adv:[['basic','Basic load (%)',1],['maxlim','Max. limit (%, 0 = none)',5]]},
+ {id:'ph',t:'pH control',sum:p=>`Set point ${p.phsp}, Xp ${p.phxp}, CO₂ ${p.co2} L/min, compensation ${p.comp}`,
+  main:[['phsp','pH set point',0.05],['phxp','pH Xp (pH units)',0.1],['phtn','pH Tn (min, 0 = off)',10],['phtv','pH Tv (min, 0 = off)',0.1],['co2','CO₂ flow when open (L/min)',0.5],['comp','Cl probe pH compensation','comp']],
+  adv:[['abs','CO₂ absorbed into water (%)',5],['phcyc','pH PWM cycle (s)',5],['phmin','pH Min. ON time (s)',1]]},
+ {id:'feed',t:'ProCal feeder',sum:p=>`${p.cap} kg/h of granules at ${p.avail}% available chlorine`,
+  main:[['cap','Granule rate at 100% (kg/h)',0.1],['avail','Available chlorine (%)',1],['minOn','Min. ON time (s)',1]],
+  adv:[['cycle','PWM cycle (s)',5],['var','Dose variation (±%)',5],['td','Transport delay (min)',1],['dis','Dissolution time (min)',1]]},
+ {id:'pool',t:'Pool',sum:p=>`${p.vol} m³ at ${p.temp} °C, ${p.gb} g of chlorine per bather-hour`,
+  main:[['vol','Volume (m³)',10],['temp','Temperature (°C)',1],['gb','Demand per bather (g/h)',0.5],['z0','Background demand (mg/L/h)',0.1]],
+  adv:[['mix','Mixing time (min)',1],['k1','Decay with level (%/h)',1],['ta','Total alkalinity (mg/L as CaCO₃)',5],['kout','CO₂ loss to air (per hour)',0.05]]},
+ {id:'probe',t:'Probes and alarms',sum:p=>`Alarm lines ${p.lo} and ${p.hi} mg/L`,
+  main:[['lo','Low alarm (mg/L)',0.1],['hi','High alarm (mg/L)',0.1],['clcal','Set Cl probe error (%)',1],['phcal','Set pH probe error (pH)',0.05]],
+  adv:[['ts','Sample-line delay (min)',0.5],['tp','Probe response (min)',0.5],['noise','Probe noise (mg/L)',0.01],['cldrift','Cl probe sensitivity loss (%/day)',0.1],['phdrift','pH probe drift (pH/day)',0.005]]}
+];
+const SIGNED=['clcal','phcal','phdrift'];
+function load(){try{const j=JSON.parse(localStorage.getItem('poolsim.v4')||'{}');const o={};for(const id of IDS)o[id]={...DEF[id],...(j[id]||{})};return o}catch(e){const o={};for(const id of IDS)o[id]={...DEF[id]};return o}}
+function save(){try{localStorage.setItem('poolsim.v4',JSON.stringify(P))}catch(e){}}
+const P=load();const S={};
+let sel='spa',view='cl',speed=10,running=true,last=null,acc=0;
+function warm(id){const b=S[id]?S[id].b:0;S[id]=newState(P[id]);for(let i=0;i<8*3600/DT;i++)stepUI(S[id],P[id]);S[id].b=b}
+
+// pool switch
+$('pools').innerHTML=IDS.map(id=>`<button data-pool="${id}" aria-pressed="${id===sel}">${META[id].name}<small id="pv-${id}" class="num"></small></button>`).join('');
+document.querySelectorAll('[data-pool]').forEach(b=>b.addEventListener('click',()=>{sel=b.dataset.pool;document.querySelectorAll('[data-pool]').forEach(o=>o.setAttribute('aria-pressed',o===b));buildForm();$('bStep').textContent='+'+META[sel].step}));
+
+// settings
+function field([k,l,st,m]){
+  const only=m?` data-only="${m}"`:'';
+  if(st==='mode')return `<label class="f">${l}<select id="f-${k}">${Object.entries(MODES).map(([v,n])=>`<option value="${v}">${n}${v==='pid'?' (Tv 0 = PI)':''}</option>`).join('')}</select></label>`;
+  if(st==='comp')return `<label class="f">${l}<select id="f-${k}"><option value="on">On, reads true free chlorine</option><option value="off">Off, reading follows pH</option></select></label>`;
+  return `<label class="f"${only}>${l}<input type="number" id="f-${k}" step="${st}"${SIGNED.includes(k)?'':' min="0"'}></label>`;
+}
+function buildForm(){
+  const p=P[sel],open=new Set([...document.querySelectorAll('#groups details[open]')].map(d=>d.dataset.g));
+  $('setTitle').textContent=META[sel].name+' settings';
+  $('groups').innerHTML=GROUPS.map(g=>`<details class="fold" data-g="${g.id}"${open.has(g.id)?' open':''}><summary><span><span class="t">${g.t}</span><span class="v num" id="sum-${g.id}"></span></span></summary><div class="body">
+    <div class="grid">${g.main.map(field).join('')}</div>
+    ${g.id==='probe'?'<div class="rowbtns"><button id="calib" class="go">Calibrate probes</button></div><p class="note">Resets both probe errors to zero, like a DPD check and a buffer calibration.</p>':''}
+    <details class="adv more"${open.has(g.id+'-adv')?' open':''} data-g="${g.id}-adv"><summary>More ${g.t.toLowerCase()} settings</summary><div class="grid">${g.adv.map(field).join('')}</div></details>
+    </div></details>`).join('')+`<div class="rowbtns"><button id="restart">Restart ${META[sel].name.toLowerCase()}</button><button id="defaults">Reset ${META[sel].name.toLowerCase()} settings</button></div>`;
+  for(const g of GROUPS)for(const [k] of [...g.main,...g.adv]){const el=$('f-'+k);el.value=p[k];el.addEventListener('change',()=>{
+    if(k==='mode'||k==='comp'){p[k]=el.value;if(k==='mode')S[sel].clI=0}
+    else{let v=parseFloat(el.value);if(isNaN(v)){el.value=p[k];return}
+      if(k==='xp'||k==='phxp'||k==='vol')v=Math.max(0.01,v);else if(k==='cycle'||k==='phcyc')v=Math.max(5,v);else if(!SIGNED.includes(k))v=Math.max(0,v);
+      p[k]=v;el.value=v;if(k==='clcal')S[sel].clErr=v/100;if(k==='phcal')S[sel].phErr=v;if(k==='ta')S[sel].alk=v/50}
+    save();refreshForm()})}
+  $('calib').onclick=()=>{S[sel].clErr=0;S[sel].phErr=0;P[sel].clcal=0;P[sel].phcal=0;save();$('f-clcal').value=0;$('f-phcal').value=0;$('calib').textContent='Calibrated';setTimeout(()=>{const c=$('calib');if(c)c.textContent='Calibrate probes'},1500)};
+  $('restart').onclick=()=>{warm(sel);acc=0};
+  $('defaults').onclick=()=>{P[sel]={...DEF[sel]};save();warm(sel);buildForm()};
+  refreshForm();
+}
+function refreshForm(){const p=P[sel];for(const g of GROUPS)$('sum-'+g.id).textContent=g.sum(p);
+  document.querySelectorAll('[data-only]').forEach(e=>e.classList.toggle('hide',e.dataset.only!==p.mode))}
+
+// chart
+const cv=$('cv'),ctx=cv.getContext('2d');
+function colour(v){const el=document.createElement('i');el.style.color=`var(${v})`;document.body.appendChild(el);const c=getComputedStyle(el).color;el.remove();return c}
+let C={};function refreshColours(){for(const k of ['ink','quiet','rule','water','dpd','phenol','alarm','gas'])C[k]=colour('--'+k)}
+const fmtT=m=>{const d=Math.floor(m/1440),h=Math.floor(m/60)%24,mm=Math.floor(m)%60;return (d?`Day ${d+1}, `:'')+String(h).padStart(2,'0')+':'+String(mm).padStart(2,'0')};
+function setKey(){const cl=view==='cl';
+  $('key').innerHTML=`<span><i style="background:var(--${cl?'dpd':'phenol'})"></i>Probe reading</span><span><i class="dash" style="color:var(--quiet)"></i>Set point</span>`
+   +($('tActual').checked?`<span><i class="dash" style="color:var(--water)"></i>Actual water</span>`:'')
+   +(cl?`<span><i style="background:var(--alarm);opacity:.4;height:1px"></i>Alarm lines</span>`:'')}
+function draw(){
+  const s=S[sel],p=P[sel],H0=s.hist,cl=view==='cl';
+  const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+  if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  const showA=$('tActual').checked,showD=$('tDose').checked,showB=$('tBath').checked;
+  const narrow=W<520,L=narrow?34:44,R=6,top=6,bottom=20,strip=Math.max(26,H*.1),gap=10;
+  const nStrips=(showD?1:0)+(showB?1:0),mainH=H-top-bottom-nStrips*(strip+gap);
+  const tEnd=H0.length?H0[H0.length-1].t:0,tStart=tEnd-WIN,x=t=>L+(t-tStart)/WIN*(W-L-R);
+  const val=h=>cl?h.c:h.ph,act=h=>cl?(h.tc??h.c):(h.tph??h.ph),spv=cl?p.sp:p.phsp;
+  let lo,hi;
+  if(cl){let m=Math.max(p.hi,spv),n=Math.min(p.lo,spv);for(const h of H0){m=Math.max(m,val(h));n=Math.min(n,val(h));if(showA){m=Math.max(m,act(h));n=Math.min(n,act(h))}}lo=Math.max(0,Math.floor(n-0.5));hi=Math.ceil(m+0.3)}
+  else{let a=spv,b=spv;for(const h of H0){a=Math.min(a,val(h));b=Math.max(b,val(h));if(showA){a=Math.min(a,act(h));b=Math.max(b,act(h))}}lo=Math.floor((a-0.1)*5)/5;hi=Math.ceil((b+0.1)*5)/5}
+  const y=v=>top+mainH-(v-lo)/(hi-lo)*mainH;
+  ctx.font='13px "Atkinson Hyperlegible Next",system-ui,sans-serif';ctx.textBaseline='middle';
+  const span=hi-lo,raw=span/(narrow?4:6),stepv=[0.1,0.2,0.5,1,2,5].find(v=>v>=raw)||10;
+  for(let v=Math.ceil(lo/stepv)*stepv;v<=hi+1e-9;v+=stepv){ctx.strokeStyle=C.rule;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(L,y(v));ctx.lineTo(W-R,y(v));ctx.stroke();ctx.fillStyle=C.quiet;ctx.fillText(cl?(stepv<1?v.toFixed(1):String(Math.round(v))):v.toFixed(1),2,y(v))}
+  // alarm zones (chlorine only)
+  if(cl){ctx.fillStyle=C.alarm;ctx.globalAlpha=.05;ctx.fillRect(L,y(p.lo),W-L-R,top+mainH-y(p.lo));ctx.fillRect(L,top,W-L-R,Math.max(0,y(p.hi)-top));ctx.globalAlpha=.4;ctx.strokeStyle=C.alarm;ctx.lineWidth=1;for(const a of [p.lo,p.hi]){if(y(a)>=top&&y(a)<=top+mainH){ctx.beginPath();ctx.moveTo(L,y(a));ctx.lineTo(W-R,y(a));ctx.stroke()}}ctx.globalAlpha=1}
+  // set point
+  ctx.setLineDash([6,5]);ctx.strokeStyle=C.quiet;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(L,y(spv));ctx.lineTo(W-R,y(spv));ctx.stroke();
+  // actual water
+  if(showA){ctx.setLineDash([5,4]);ctx.strokeStyle=C.water;ctx.lineWidth=2;ctx.beginPath();H0.forEach((h,i)=>i?ctx.lineTo(x(h.t),y(act(h))):ctx.moveTo(x(h.t),y(act(h))));ctx.stroke()}
+  ctx.setLineDash([]);
+  // probe
+  ctx.strokeStyle=cl?C.dpd:C.phenol;ctx.lineWidth=2.6;ctx.lineJoin='round';ctx.beginPath();H0.forEach((h,i)=>i?ctx.lineTo(x(h.t),y(val(h))):ctx.moveTo(x(h.t),y(val(h))));ctx.stroke();
+  // strips
+  let sy=top+mainH+gap;
+  const stripLab=(t)=>{ctx.fillStyle=C.quiet;ctx.font='12px "Atkinson Hyperlegible Next",system-ui,sans-serif';ctx.fillText(t,2,sy+strip/2)};
+  const base=()=>{ctx.strokeStyle=C.rule;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(L,sy+strip);ctx.lineTo(W-R,sy+strip);ctx.stroke()};
+  if(showD){stripLab(cl?'Dose':'CO₂');base();ctx.fillStyle=cl?C.dpd:C.gas;ctx.globalAlpha=.55;
+    for(let i=1;i<H0.length;i++){const u=cl?H0[i].u:H0[i].u2;if(u>0){const hh=Math.max(1,u/100*strip);ctx.fillRect(x(H0[i-1].t),sy+strip-hh,x(H0[i].t)-x(H0[i-1].t)+.5,hh)}}ctx.globalAlpha=1;sy+=strip+gap}
+  if(showB){stripLab('Bathers');base();ctx.fillStyle=C.water;ctx.globalAlpha=.45;const bm=Math.max(META[sel].max*0.6,1);
+    for(let i=1;i<H0.length;i++){const b=H0[i].b;if(b>0){const hh=Math.min(1,b/bm)*strip;ctx.fillRect(x(H0[i-1].t),sy+strip-hh,x(H0[i].t)-x(H0[i-1].t)+.5,hh)}}ctx.globalAlpha=1}
+  ctx.fillStyle=C.quiet;ctx.font='12px "Atkinson Hyperlegible Next",system-ui,sans-serif';ctx.textBaseline='alphabetic';
+  for(let h=Math.ceil(tStart/60);h*60<=tEnd;h++){const xx=x(h*60);if(xx<L+12||xx>W-34)continue;const hh=((h%24)+24)%24;if(!narrow||hh%2===0)ctx.fillText(String(hh).padStart(2,'0')+':00',xx-17,H-4)}
+}
+function readouts(){
+  const s=S[sel],p=P[sel],H0=s.hist,c=s.shown??s.probe,bad=c<p.lo||c>p.hi;
+  $('vCl').innerHTML=`${c.toFixed(2)}<small>mg/L</small>`;$('rCl').classList.toggle('warn',bad);
+  $('vPh').textContent=s.phProbe.toFixed(2);
+  const showA=$('tActual').checked;
+  $('sCl').textContent=(showA?`Actual ${s.C.toFixed(2)}, `:'')+`dosing ${s.u.toFixed(0)}%`;
+  $('sPh').textContent=(showA?`Actual ${s.ph.toFixed(2)}, `:'')+`CO₂ ${s.u2.toFixed(0)}%`;
+  $('bCount').textContent=s.b;
+  for(const id of IDS){const q=S[id],qp=P[id],v=q.shown??q.probe,el=$('pv-'+id);el.innerHTML=`<b>${v.toFixed(2)}</b> mg/L<br>pH ${q.phProbe.toFixed(2)}`;el.classList.toggle('warn',v<qp.lo||v>qp.hi)}
+  if(H0.length>10){let mn=1e9,mx=-1e9,sum=0,out=0,pmn=99,pmx=0;for(const h of H0){mn=Math.min(mn,h.c);mx=Math.max(mx,h.c);sum+=h.c;if(h.c<p.lo||h.c>p.hi)out++;pmn=Math.min(pmn,h.ph);pmx=Math.max(pmx,h.ph)}
+    const hrs=(H0[H0.length-1].t-H0[0].t)/60,kg=(H0[H0.length-1].k-H0[0].k)/hrs*24,co2kg=(H0[H0.length-1].g-H0[0].g)/hrs*24*1.83/1000,pct=Math.round(out/H0.length*100);
+    $('summary').textContent=`Over the last ${Math.round(hrs)} hours, chlorine read between ${mn.toFixed(2)} and ${mx.toFixed(2)} mg/L, averaging ${(sum/H0.length).toFixed(2)}, and was ${pct?`outside the alarm lines ${pct}% of the time`:'inside the alarm lines throughout'}. pH stayed between ${pmn.toFixed(2)} and ${pmx.toFixed(2)}.`;
+    const sg=v=>(v>=0?'+':'')+v;
+    $('facts').innerHTML=[['Simulated time',fmtT(s.t/60)],['Granule use',`${kg.toFixed(kg<10?2:1)} kg/day`],['CO₂ use',`${co2kg.toFixed(co2kg<10?2:1)} kg/day`],['Actual chlorine now',`${s.C.toFixed(2)} mg/L`],['Actual pH now',s.ph.toFixed(2)],['Cl probe error',`${sg((s.clErr*100).toFixed(1))}%`],['pH probe error',sg(s.phErr.toFixed(2))],['Active HOCl now',`${(s.C*hfrac(s.ph,p.temp)).toFixed(2)} mg/L`]]
+      .map(([a,b])=>`<li><span>${a}</span><b>${b}</b></li>`).join('')}
+}
+function frame(ts){if(last===null)last=ts;const dr=Math.min(.1,(ts-last)/1000);last=ts;
+  if(running){acc+=dr*speed*60;let n=0;while(acc>=DT&&n<8000){for(const id of IDS)stepUI(S[id],P[id]);acc-=DT;n++}}
+  draw();readouts();requestAnimationFrame(frame)}
+
+// controls
+document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{view=b.dataset.view;document.querySelectorAll('[data-view]').forEach(o=>o.setAttribute('aria-selected',o===b));setKey()}));
+['tActual','tDose','tBath'].forEach(id=>$(id).addEventListener('change',setKey));
+const setB=v=>{S[sel].b=Math.max(0,Math.min(META[sel].max,v))};
+$('bPlus').onclick=()=>setB(S[sel].b+1);$('bMinus').onclick=()=>setB(S[sel].b-1);
+$('bStep').onclick=()=>setB(S[sel].b+META[sel].step);$('bEmpty').onclick=()=>setB(0);
+$('play').onclick=()=>{running=!running;$('play').textContent=running?'Pause':'Play'};
+document.querySelectorAll('[data-speed]').forEach(b=>b.addEventListener('click',()=>{speed=+b.dataset.speed;document.querySelectorAll('[data-speed]').forEach(o=>o.setAttribute('aria-pressed',o===b))}));
+
+// auto-tune
+const TR={};let worker=null;
+const fm=v=>{const a=Math.abs(v);return a>=100?v.toFixed(0):a>=10?v.toFixed(1):a>=1?v.toFixed(2):v.toPrecision(2)};
+const gc=r=>`<td>${fm(r.gains.kp)}</td><td class="${r.offI?'zero':''}">${r.offI?'≈ 0':fm(r.gains.ki)}</td><td class="${r.offD?'zero':''}">${r.offD?'≈ 0':fm(r.gains.kd)}</td>`;
+const sc=r=>`<td>${fm(r.settings.xp)}</td><td>${r.offI?'off':fm(r.settings.tn)}</td><td>${r.offD?'off':fm(r.settings.tv)}</td>`;
+function renderTune(){
+  const ids=IDS.filter(id=>TR[id]);if(!ids.length){$('tuneOut').innerHTML='';return}
+  let html=ids.map(id=>{const o=TR[id];
+    const main=[['Chlorine',o.cl,o.base.J],['pH',o.ph,o.basePh.J]];
+    const noD=[o.clNoD?['Chlorine',o.clNoD,o.base.J]:null,o.phNoD?['pH',o.phNoD,o.basePh.J]:null].filter(Boolean);
+    const stress=o.cl.detail.per.map((v,i)=>{const b=o.base.per[i];return `<tr><td>${v.name}</td><td>${fm(b.minC)}–${fm(b.maxC)}</td><td>${(b.lo*100).toFixed(1)}%</td><td>${fm(v.minC)}–${fm(v.maxC)}</td><td>${(v.lo*100).toFixed(1)}%</td></tr>`}).join('');
+    const stressPh=o.ph.detail.per.map((v,i)=>{const b=o.basePh.per[i];return `<tr><td>${v.name}</td><td>${b.minPh.toFixed(2)}–${b.maxPh.toFixed(2)}</td><td>${v.minPh.toFixed(2)}–${v.maxPh.toFixed(2)}</td></tr>`}).join('');
+    return `<div class="tuned"><h3>${META[id].name}</h3>
+      <div class="scroll"><table class="res num"><thead><tr><th>Loop</th><th>Xp</th><th>Tn (min)</th><th>Tv (min)</th><th>Score now → tuned</th></tr></thead><tbody>
+      ${main.map(([n,r,b])=>`<tr><td>${n}</td>${sc(r)}<td>${fm(b)} → ${fm(r.J)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="note">Lower score is better. Xp, Tn and Tv are what you'd enter on the Dulcomarin.</p>
+      <details class="more"><summary>Show as P, I and D gains</summary><div class="scroll"><table class="res num"><thead><tr><th>Loop</th><th>Kp</th><th>Ki</th><th>Kd</th></tr></thead><tbody>${main.map(([n,r])=>`<tr><td>${n}</td>${gc(r)}</tr>`).join('')}</tbody></table></div>
+        <p class="note">Kp is % output per mg/L for chlorine, or per pH unit. Ki is % per unit per minute. Kd is % per (unit per minute).</p></details>
+      ${noD.length?`<details class="more"><summary>Compare with the best settings without D</summary><div class="scroll"><table class="res num"><thead><tr><th>Loop</th><th>Xp</th><th>Tn (min)</th><th>Score</th></tr></thead><tbody>${noD.map(([n,r])=>`<tr><td>${n}</td><td>${fm(r.settings.xp)}</td><td>${r.offI?'off':fm(r.settings.tn)}</td><td>${fm(r.J)}</td></tr>`).join('')}</tbody></table></div></details>`:''}
+      <details class="more"><summary>Show the stress test</summary>
+        <div class="scroll"><table class="res num"><thead><tr><th>Chlorine, mg/L</th><th>Now</th><th>Below alarm</th><th>Tuned</th><th>Below alarm</th></tr></thead><tbody>${stress}</tbody></table></div>
+        <div class="scroll"><table class="res num"><thead><tr><th>pH</th><th>Now</th><th>Tuned</th></tr></thead><tbody>${stressPh}</tbody></table></div></details>
+      <div class="rowbtns"><button data-apply="${id}">Apply to the ${META[id].name.toLowerCase()}</button></div></div>`}).join('');
+  if(TR.leisure&&TR.lap){const r=TR.leisure.cl.settings.xp/TR.lap.cl.settings.xp,v=P.lap.vol/P.leisure.vol;
+    html+=`<p class="note">Volume-scaling check: tuned leisure Xp ÷ tuned 25 m Xp = ${r.toFixed(1)}. Scaling by volume alone predicted ${v.toFixed(1)}.</p>`}
+  $('tuneOut').innerHTML=html;
+  document.querySelectorAll('[data-apply]').forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.apply,f=TR[id].final;
+    for(const k of ['mode','xp','tn','tv','phxp','phtn','phtv'])P[id][k]=f[k];save();if(id===sel)buildForm();warm(id);b.textContent='Applied'}));
+}
+function startTune(ids){
+  if(worker){worker.terminate();worker=null}
+  const src=$('core').textContent+`
+onmessage=e=>{const {ids,P,cmp}=e.data;
+ for(const id of ids){let p=P[id];const out={};const pr=l=>n=>postMessage({prog:id,loop:l,n});
+  out.base=evaluate(id,p,'cl');out.cl=tune(id,p,'cl',pr('chlorine'));
+  if(cmp)out.clNoD=tune(id,p,'cl',pr('chlorine without D'),true);
+  const pc=apply(p,'cl',out.cl.gains);out.basePh=evaluate(id,pc,'ph');out.ph=tune(id,pc,'ph',pr('pH'));
+  if(cmp)out.phNoD=tune(id,pc,'ph',pr('pH without D'),true);
+  out.final=apply(pc,'ph',out.ph.gains);postMessage({done:id,out})}
+ postMessage({finished:true})}`;
+  const done=msg=>{$('tuneStatus').textContent=msg;worker=null;$('tuneSel').disabled=false;$('tuneAll').disabled=false};
+  try{worker=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})))}catch(err){done('This browser blocked the background tuner, so auto-tune can’t run here.');return}
+  const t0=Date.now();
+  worker.onmessage=e=>{const d=e.data;
+    if(d.prog)$('tuneStatus').textContent=`Tuning the ${META[d.prog].name.toLowerCase()}: ${d.loop}, ${d.n} test days run so far.`;
+    if(d.done){TR[d.done]=d.out;renderTune()}
+    if(d.finished)done(`Done in ${Math.round((Date.now()-t0)/1000)} seconds.`)};
+  worker.onerror=()=>done('The tuner stopped with an error. Try again, or tune one pool at a time.');
+  $('tuneSel').disabled=true;$('tuneAll').disabled=true;$('tuneStatus').textContent='Starting…';
+  worker.postMessage({ids,P:JSON.parse(JSON.stringify(P)),cmp:$('cmpD').checked});
+}
+$('tuneSel').onclick=()=>startTune([sel]);$('tuneAll').onclick=()=>startTune(IDS);
+
+refreshColours();
+try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',refreshColours)}catch(e){}
+new MutationObserver(refreshColours).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+for(const id of IDS)warm(id);
+$('bStep').textContent='+'+META[sel].step;
+buildForm();setKey();requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
