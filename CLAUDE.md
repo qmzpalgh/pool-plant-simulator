@@ -60,26 +60,45 @@ To run the page, open `index.html` in a browser. There's no build step and no de
 
 ## Auto-tuner
 
-- **Test day:** 24 hours, after a 4-hour warm-up that isn't scored. Bathers follow a fixed daily profile scaled to each pool's peak (spa 8, leisure 45, 25 m 90), plus a 3 pm rush at 1.5× peak for 20 minutes.
-- **Plant versions:** as modelled; slower lags (×1.5) with a stronger feeder (×1.3); weaker feeder (×0.7) with busier water (×1.3); noisy probes. Two seeds each.
-- **Score:** chlorine score = mean |C − SP| / SP + 20 × time below the low alarm + 5 × time above the high alarm + a chatter penalty. pH score = mean |pH − SP| / 0.1 + 20 × time outside ±0.3 + a chatter penalty. The overall score is ½(mean + worst) across plant versions.
-- **Search:** a log-space grid over Kp, Ki and Kd (including an "off" floor for I and D), then a pattern search.
-- **Tuning order:** currently chlorine first, then pH.
+**Method (rebuilt 30 Nov 2026 after a review against the textbooks):** maximise disturbance rejection subject to a robustness limit. This is Åström and Hägglund's MIGO idea (*Advanced PID Control*, 2006), with the full simulator as the measure of performance.
+- **Linear analysis** (`linModel`, `loopL`, `robust`): the plant is linearised as an integrator with a leak, plus dead time, first-order lags, the PWM as a zero-order hold, and the controller exactly as `pidStep` samples it (including the 0.7/0.3 D filter). This gives Ms (peak sensitivity), gain and phase margins, and a Nyquist stability check. It was validated against the simulator: for every Cl and pH loop, P-only control at 0.7× the predicted ultimate gain settles, and at 1.4× it cycles.
+- **Textbook start** (`simc`): SIMC (Skogestad 2003) on a half-rule reduction, with τc = θ, converted from series to the Dulcomarin's parallel form. SIMC was chosen over IMC/lambda because Ti = min(τ1, 4(τc+θ)) suits lag-dominant plants like pools. Ziegler–Nichols and Cohen–Coon aim for quarter-amplitude decay (Ms around 3), which is too fragile here.
+- **Constraint** (`LIMITS.ms`, default 2.0, set in the UI as Cautious 1.6 / Standard 2.0 / None): Ms on the modelled plant must not exceed the limit, and every stress version must be stable. Infeasible settings are rejected before any simulation.
+- **Search:** SIMC start (backed off until feasible) plus the best feasible point of the coarse grid, each followed by a pattern search along "Xp alone (Tn and Tv held)", "Tn alone" and "Tv alone", stopping at 0.02 decades.
+- **Validation:** each result is re-scored on unseen seeds (101, 202, 303) and an unseen "Longer delays" version (td and ts ×2, tp ×1.5).
+- **Order:** pH first, then chlorine with the tuned pH settings (`tunePool`).
+- **Score:** as before, but time past an alarm line is counted across a ±5%-of-SP band (±0.02 for pH) rather than all-or-nothing, so the score is smooth in the gains. Probe drift is zeroed while scoring, because no gains can fix an error the probe can't see.
+- **Speed:** `tools/tune.js` uses `vm.runInThisContext`, which is about 15× faster than the old sandbox. All three pools take about 25 s in Node and about 20 s in the browser (previously about 5 minutes).
 
-**Findings so far (model only, not yet tried on the real plant)**
-- I is needed on every loop.
-- D gives a large improvement on the spa and leisure chlorine loops, roughly halving the score or better, and that holds with noisy probes. On the 25 m pool D is about zero (Tv ≈ 0 makes no difference). D is about zero on pH.
-- Naive volume scaling of Xp (leisure ≈ 8.7 × the 25 m pool's) wasn't supported. The tuned ratio was about 1.2.
-- Tuned settings, re-run 30 Nov 2026 after the anti-windup fix (all minutes):
-  - Chlorine: spa Xp 10.0, Tn 42, Tv 22. Leisure Xp 9.3, Tn 54, Tv 28. 25 m Xp 7.5, Tn 439, Tv off.
-  - pH: spa Xp 0.22, Tn 103. Leisure Xp 0.17, Tn 119. 25 m still runs to the gain bound (Xp 0.02, Tn about 1280).
-  - Earlier chlorine results (before the fix): spa Xp 23.5, Tn 25, Tv 30. Leisure Xp 9.3, Tn 63, Tv 30. 25 m Xp 5.6, Tn 329, Tv 8.
-- Check the Dulcomarin's units for Tn and Tv. These assume minutes.
+**Test day and plant versions (unchanged):** 24 hours after a 4-hour warm-up. Bathers follow the daily profile scaled to each pool's peak (spa 8, leisure 45, 25 m 90), plus a 3 pm rush at 1.5× peak for 20 minutes. Versions: as modelled; slower (×1.5) and stronger (×1.3); weaker (×0.7) and busier (×1.3); noisy probes. Two seeds each. The overall score is ½(mean + worst).
+
+**Why the old tuner was replaced**
+- It had no robustness check. Its spa chlorine result (Xp 10, Tn 42, Tv 22) is linearly unstable (gain margin 0.7). It only scored well as a limit cycle swinging about 2.5–6.4 mg/L, and on the unseen plant its score went from 0.54 to 1.36. Leisure and 25 m had Ms 3.2 and 3.8.
+- The score was jagged: the all-or-nothing alarm count gave two basins, a lucky spike inside the cycling region and a real smooth optimum. The coordinate pattern search found the spike.
+- **The current P-only settings cycle in the model** (gain margin: spa 0.59, leisure 0.47, 25 m 0.71). P-only ultimate Xp is about 10 (spa), 6.3 (leisure) and 4.2 (25 m). This matches the real history: raising Xp reduced the swings.
+
+**Results, 30 Nov 2026, Standard (Ms ≤ 2.0); model only, not tried on the real plant (Tn and Tv in minutes):**
+
+| | Xp | Tn | Tv | Score (old tuned → new) | Unseen days | Ms / gain margin |
+|---|---|---|---|---|---|---|
+| Spa pH | 0.25 | 89 | off | 0.148 → 0.155 | 0.157 | 1.95 / 2.6 |
+| Spa Cl | 23.7 | 33 | 15.0 | 0.54 (cycles) → 0.74 | 0.84 (old 1.36) | 1.98 / 2.1 |
+| Leisure pH | 0.063 | 271 | 1.7 | 0.278 → 0.196 | 0.215 | 1.99 / 5.1 |
+| Leisure Cl | 12.7 | 60 | 24.9 | 0.094 → 0.107 | 0.108 | 1.99 / 2.2 |
+| 25 m pH | 0.020 | 341 | off | 0.167 → 0.151 | 0.155 | 2.00 / 8.4 |
+| 25 m Cl | 11.1 | 153 | 13.9 | 0.074 → 0.060 | 0.061 | 1.98 / 3.7 |
+
+- D matters on every chlorine loop. The best settings without D score 3.03 / 0.257 / 0.095. D is about zero on pH.
+- With "None" (rule out cycling only), spa Cl reaches about 0.48, but with Ms 3.7. The spa's remaining dips below 3.0 come from dead time (about 15 min effective) against a 1.2 mg/L margin to the alarm. No PID setting removes them. Set point, alarm or feeder location are the levers.
+- 25 m pH wants Xp 0.02, the Kp bound, because the CO₂ is weak for 660 m³. Check the Dulcomarin's minimum pH Xp.
+- Volume scaling of Xp still isn't supported (tuned leisure/25 m ratio about 1.1, against 8.7 by volume).
+- Check the Dulcomarin's units for Tn and Tv (these assume minutes), and its D filter. The model's D filter is a guess, and the D benefit depends on it.
 
 ## Open items
 
-1. **The tuner chases probe drift on pH.** Default drift is on (pH 0.01 per day), so the pH tune can run to the gain bound (Xp about 0.02). Since the anti-windup fix (30 Nov 2026) this only happens on the 25 m pool. The spa and leisure pH tunes now settle well inside the bounds. Drift is a calibration problem, not a tuning one. Consider zeroing drift during tuning, or scoring against the probe as well as the true value.
-2. **Tuning order:** switch to pH first, then chlorine, with an option to change compensation between the two, to match the real-world procedure. Add a pH probe calibration-error version of the plant to the stress test.
+1. ~~Tuner chasing probe drift~~: done 30 Nov 2026 (drift is zeroed while scoring).
+2. **Tuning order:** pH-first done 30 Nov 2026. Still open: an option to change compensation between the two loops. A pH calibration-error plant version was left out, because like drift it is an offset that gains can't fix.
 3. **System identification:** fit the plant numbers to real Dulcomarin archive data (the SD card logs). Replay the recorded output % into the model and fit the dead time, dissolution and mixing times, feeder strength, background and bather demand, CO₂ strength and aeration loss. Validate on a day the fit hasn't seen. Attendance by hour, DPD logs and the ProCal plate ratings would help.
 4. Confirm the 25 m pool's real set point and Xp, the pH set points and Xp, alkalinity, and whether pH compensation is enabled on each Cl free module.
 5. **Real-world rollout order:** calibrate the pH probe, check the pH loop, decide on compensation, calibrate the chlorine probe against DPD, then tune chlorine. Make one change at a time and give each a day of trend.
+6. **Real-plant identification for the tuner:** a bump test in manual mode (step the output about 10% and log the probe) gives k, the dead time and the lags directly, so the SIMC and Ms analysis can run on measured numbers. Relay auto-tuning (Åström and Hägglund 1984) is the alternative if a bump test isn't practical.

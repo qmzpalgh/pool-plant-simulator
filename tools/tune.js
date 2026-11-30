@@ -4,17 +4,22 @@ const fs=require('fs'),path=require('path'),vm=require('vm');
 const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
 const defs=html.match(/(const COMMON=[\s\S]*?const DEF=[\s\S]*?\};)\s*\nconst META=/)[1];
-const ctx={Math,console};vm.createContext(ctx);vm.runInContext(core+'\n'+defs+'\nthis.DEF=DEF;',ctx);
+// run in this context rather than a sandbox: same code, about three times faster
+vm.runInThisContext(core+'\n'+defs+'\nglobalThis.DEF=DEF;');const ctx=globalThis;
 const args=process.argv.slice(2),cmp=!args.includes('--no-d-compare');
 const ids=args.filter(a=>!a.startsWith('--'));const pools=ids.length?ids:['spa','leisure','lap'];
 const f=x=>Number(x).toPrecision(3);
-const g=r=>`Xp ${f(r.settings.xp)}  Tn ${r.offI?'off':f(r.settings.tn)}  Tv ${r.offD?'off':f(r.settings.tv)}   (Kp ${f(r.gains.kp)}, Ki ${r.offI?'≈0':f(r.gains.ki)}, Kd ${r.offD?'≈0':f(r.gains.kd)})  score ${f(r.J)}`;
+const set=s=>`Xp ${f(s.xp)}  Tn ${s.tn>0?f(s.tn):'off'}  Tv ${s.tv>0?f(s.tv):'off'}`;
+const rob=r=>`Ms ${isFinite(r.Ms)?r.Ms.toFixed(2):'cycles'} (worst version ${isFinite(r.worstMs)?r.worstMs.toFixed(2):'cycles'}), gain margin ${f(r.gm)}, phase margin ${r.pm.toFixed(0)}°`;
+const line=(label,r)=>`    ${label.padEnd(9)} ${set(r.settings)}   score ${f(r.J)}  unseen days ${f(r.val)}\n              ${rob(r.rob)}   [${r.evals} days simulated, ${r.rejected} rejected as not robust]`;
 for(const id of pools){
   const p=ctx.DEF[id];if(!p){console.error('unknown pool',id);continue}
-  const base=ctx.evaluate(id,p,'cl'),cl=ctx.tune(id,p,'cl');
-  const pc=ctx.apply(p,'cl',cl.gains),basePh=ctx.evaluate(id,pc,'ph'),ph=ctx.tune(id,pc,'ph');
-  console.log(`\n${id}\n  chlorine  now score ${f(base.J)}\n            tuned     ${g(cl)}`);
-  if(cmp)console.log(`            no D      ${g(ctx.tune(id,p,'cl',null,true))}`);
-  console.log(`  pH        now score ${f(basePh.J)}\n            tuned     ${g(ph)}`);
-  if(cmp)console.log(`            no D      ${g(ctx.tune(id,pc,'ph',null,true))}`);
+  const o=ctx.tunePool(id,p,cmp);
+  console.log(`\n${id}`);
+  for(const [name,b,r,nd] of [['pH',o.basePh,o.ph,o.phNoD],['chlorine',o.base,o.cl,o.clNoD]]){
+    console.log(`  ${name}\n    now       score ${f(b.J)}${b.val!=null?'  unseen days '+f(b.val):''}\n              ${rob(b.rob)}`);
+    console.log(`    textbook  ${set(r.textbook.settings)}   score ${f(r.textbook.J)}   (SIMC, effective dead time ${f(r.textbook.settings.theta)} min)\n              ${rob(r.textbook.rob)}`);
+    console.log(line('tuned',r));
+    if(nd)console.log(line('no D',nd));
+  }
 }

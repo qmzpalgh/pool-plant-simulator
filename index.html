@@ -170,12 +170,13 @@ label.f input,label.f select{display:block;width:100%;min-height:44px;margin-top
   <div id="groups"></div>
 
   <h2>Auto-tune</h2>
-  <details class="fold" id="tuneFold"><summary><span><span class="t">Find PID gains automatically</span><span class="v">Stress-tests settings against a busy day on four versions of the plant</span></span></summary>
+  <details class="fold" id="tuneFold"><summary><span><span class="t">Find PID gains automatically</span><span class="v">Starts from the textbook settings, then searches for the best that stay robust</span></span></summary>
     <div class="body">
-      <p class="note" style="margin-top:0">Each loop runs the same 24-hour test day: an empty night, a busy day peaking after school, and a 20-minute rush at 3 pm. That day runs as modelled, with slower lags and a stronger feeder, with a weaker feeder and busier water, and with noisy probes. The search keeps the gains with the best worst case. Seeds are fixed, so the same settings always give the same answer. Gains it can't use end up at ≈ 0.</p>
+      <p class="note" style="margin-top:0">Each loop runs the same 24-hour test day: an empty night, a busy day peaking after school, and a 20-minute rush at 3 pm. That day runs as modelled, with slower lags and a stronger feeder, with a weaker feeder and busier water, and with noisy probes. The search starts from the textbook (SIMC) settings and keeps the settings with the best worst case. It skips any setting that would bring the loop too close to cycling, or that cycles on any version of the plant. pH is tuned first, then chlorine, as on the real plant. Seeds are fixed, so the same settings always give the same answer.</p>
+      <label class="f" style="margin-top:14px">How much safety margin<select id="tuneMs"><option value="1.6">Cautious (Ms 1.6)</option><option value="2" selected>Standard (Ms 2.0)</option><option value="1000">None (only rule out cycling)</option></select></label>
       <label class="chk"><input type="checkbox" id="cmpD" checked> Also find the best settings without D</label>
       <div class="rowbtns"><button id="tuneSel" class="go">Tune this pool</button><button id="tuneAll">Tune all three pools</button></div>
-      <p class="note" id="tuneStatus" aria-live="polite">About a minute per pool on a computer, longer on a phone. The simulator keeps running.</p>
+      <p class="note" id="tuneStatus" aria-live="polite">Usually under a minute per pool on a computer, longer on a phone. The simulator keeps running.</p>
       <div id="tuneOut"></div>
     </div>
   </details>
@@ -268,6 +269,48 @@ function step(s,p){
   s.phProbe+=(old[1]+s.phErr-s.phProbe)*DT/30;
   s.t+=DT;
 }
+// ---------- linear loop analysis ----------
+// Linearised plant near the set point, for robustness checks. k = how fast the reading moves per % output (unit/s),
+// a = how fast the pool forgets on its own (1/s), th = pure dead time (s), lags = first-order lags (s), h = controller cycle (s).
+// Checked against the simulator: it predicts where P-only control starts to cycle to within a few per cent.
+function linModel(p,loop){
+  if(loop==='cl'){const C=p.sp,z=p.z0+p.k1/100*C,sat=C/(C+0.1);
+    return {k:p.cap/3600*1000*p.avail/100/p.vol/100,a:(p.k1/100*sat+z*0.1/((C+0.1)*(C+0.1)))/3600,th:(qn(p.td)+qn(p.ts))*DT,
+      lags:[Math.max(.2,p.dis*.6)*60,Math.max(.2,p.dis*.4)*60,Math.max(.2,p.mix)*60,Math.max(.2,p.tp)*60],h:p.cycle}}
+  const co2=p.ta/50/Math.pow(10,p.phsp-pK1(p.temp));
+  return {k:p.co2/60*p.abs/100/24/p.vol/100/(Math.LN10*co2),a:p.kout/3600,th:qn(p.ts)*DT,lags:[Math.max(.2,p.mix)*60,30],h:p.phcyc};
+}
+const cmul=(x,y)=>[x[0]*y[0]-x[1]*y[1],x[0]*y[1]+x[1]*y[0]],cdiv=(x,y)=>{const d=y[0]*y[0]+y[1]*y[1];return [(x[0]*y[0]+x[1]*y[1])/d,(x[1]*y[0]-x[0]*y[1])/d]};
+// loop gain at frequency w (rad/s): the controller exactly as pidStep samples it, a zero-order hold for the PWM, then the plant
+function loopL(m,o,w){const h=m.h,zi=[Math.cos(w*h),-Math.sin(w*h)],omz=[1-zi[0],-zi[1]];
+  let Cz=[1,0];if(o.tn>0){const I=cdiv([h/(o.tn*60),0],omz);Cz=[Cz[0]+I[0],Cz[1]+I[1]]}
+  if(o.tv>0){const D=cmul([0.3*o.tv*60/h,0],cdiv(omz,[1-0.7*zi[0],-0.7*zi[1]]));Cz=[Cz[0]+D[0],Cz[1]+D[1]]}
+  Cz=[Cz[0]*100/o.xp,Cz[1]*100/o.xp];
+  const zoh=cdiv([1-Math.cos(w*h),Math.sin(w*h)],[0,w*h]);
+  let G=cmul(cdiv([m.k,0],[m.a,w]),[Math.cos(w*m.th),-Math.sin(w*m.th)]);
+  for(const T of m.lags)G=cdiv(G,[1,w*T]);
+  return cmul(cmul(Cz,zoh),G)}
+// Ms = biggest |1/(1+L)|: how close the loop comes to cycling. Textbooks aim for 1.4 (cautious) to 2 (brisk); infinite means it cycles.
+// Gain margin = how many times the gain could rise before it cycles. Phase margin in degrees.
+// Stability: 1+L must not wind round the origin (Nyquist), and the curve must not cross the negative axis beyond -1.
+function robust(m,o){const wN=Math.PI/m.h,w0=1e-7,N=700;let Ms=0,gm=Infinity,pm=Infinity,wc=0,ph=0,prev=null,prevL=null;
+  for(let i=0;i<=N;i++){const w=w0*Math.pow(wN/w0,i/N),L=loopL(m,o,w),S=1/Math.hypot(1+L[0],L[1]);if(S>Ms)Ms=S;
+    const a=Math.atan2(L[1],1+L[0]);if(prev!==null){let d=a-prev;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;ph+=d}prev=a;
+    if(i&&!wc&&Math.hypot(L[0],L[1])<1){wc=w;pm=180+Math.atan2(L[1],L[0])*180/Math.PI;if(pm>180)pm-=360}
+    if(prevL&&prevL[1]*L[1]<=0&&L[0]<0){const f=prevL[1]/(prevL[1]-L[1]),re=prevL[0]+f*(L[0]-prevL[0]);if(re<0)gm=Math.min(gm,-1/re)}
+    prevL=L}
+  const stable=Math.abs(ph)<=Math.PI&&gm>1;
+  return {Ms:stable?Ms:Infinity,gm,pm,period:wc?2*Math.PI/wc/60:0,stable}}
+// ---------- textbook starting point: SIMC rules (Skogestad 2003) ----------
+// Reduce the plant to one big lag + one small lag + dead time with the "half rule", then
+// Kc = 1/(k(tc+θ)), Ti = min(pool time constant, 4(tc+θ)), Td = the small lag, with tc = θ (Skogestad's tight-but-robust choice).
+// The 4(tc+θ) cap is what makes SIMC suit pools: they are lag-dominant, and IMC/lambda's Ti = pool time constant recovers far too slowly.
+// Converted from SIMC's series form to the Dulcomarin's parallel form.
+function simc(p,loop){const m=linModel(p,loop),L=m.lags.slice().sort((a,b)=>b-a),t1=1/m.a,sum=a=>a.reduce((x,y)=>x+y,0);
+  let th=m.th+m.h/2,t2=0;
+  if(loop==='cl'){t2=L[0]+L[1]/2;th+=L[1]/2+sum(L.slice(2))}else th+=L[0]/2+sum(L.slice(1));
+  const tc=th,kc=1/(m.k*(tc+th)),ti=Math.min(t1,4*(tc+th)),f=1+t2/ti;
+  return {xp:100/(kc*f),tn:ti*f/60,tv:t2/f/60,theta:th/60}}
 // ---------- automated tuner ----------
 // a fixed, busy day of bathers for each pool (count by hour, 0:00-23:00), as a fraction of a "peak" that scales with pool size
 const DAY=[0,0,0,0,0,0,.15,.35,.25,.2,.3,.45,.6,.5,.4,.55,.9,1,.8,.6,.45,.2,0,0];
@@ -282,25 +325,36 @@ const VARIANTS=[
   {name:'Noisy probes',f:p=>({...p,noise:p.noise*5,phnoise:0.025,var:p.var*2})}
 ];
 const SEEDS=[11,29];
+// days the search never sees: new seeds, plus a plant version it wasn't stress-tested on. A big gap between the two scores means overfitting.
+const VAL_SEEDS=[101,202,303];
+const VAL_VARIANTS=VARIANTS.concat([{name:'Longer delays (unseen)',f:p=>({...p,td:p.td*2,ts:p.ts*2,tp:p.tp*1.5})}]);
+// Robustness limits. ms: the closest the modelled loop may come to cycling (textbooks: 1.4 cautious to 2.0 brisk).
+// Every stress version must also stay stable, with no cycling.
+const LIMITS={ms:2.0};
+// time past an alarm line, counted gradually across a narrow band (width w either side of the line) rather than all-or-nothing.
+// It means the same on average, but makes the score change smoothly with the settings, so the search finds real optima, not lucky ones.
+const ramp=(x,w)=>x<=-w?0:x>=w?1:(x+w)/(2*w);
 function runDay(id,p,seed){
-  const s=newState(p,seed);const W=4*3600/DT,N=24*3600/DT;
+  const s=newState(p,seed),W=4*3600/DT,N=24*3600/DT,w=0.05*p.sp;
   for(let i=0;i<W;i++)step(s,p);
-  let n=0,eCl=0,lo=0,hi=0,chat=0,ePh=0,phOut=0,chat2=0,lastU=s.u,lastU2=s.u2,minC=99,maxC=0,minPh=99,maxPh=0,startKg=s.dosed,startCo2=s.co2used;
+  let n=0,eCl=0,lo=0,hi=0,loS=0,hiS=0,phS=0,chat=0,ePh=0,phOut=0,chat2=0,lastU=s.u,lastU2=s.u2,minC=99,maxC=0,minPh=99,maxPh=0,startKg=s.dosed,startCo2=s.co2used;
   for(let i=0;i<N;i++){
     if(i%12===0)s.b=bathersAt(id,i*DT/60);
     step(s,p);
-    if(i%12===11){n++;const c=s.C;eCl+=Math.abs(c-p.sp);if(c<p.lo)lo++;if(c>p.hi)hi++;chat+=Math.abs(s.u-lastU);lastU=s.u;
-      ePh+=Math.abs(s.ph-p.phsp);if(Math.abs(s.ph-p.phsp)>0.3)phOut++;chat2+=Math.abs(s.u2-lastU2);lastU2=s.u2;
+    if(i%12===11){n++;const c=s.C;eCl+=Math.abs(c-p.sp);if(c<p.lo)lo++;if(c>p.hi)hi++;loS+=ramp(p.lo-c,w);hiS+=ramp(c-p.hi,w);chat+=Math.abs(s.u-lastU);lastU=s.u;
+      ePh+=Math.abs(s.ph-p.phsp);if(Math.abs(s.ph-p.phsp)>0.3)phOut++;phS+=ramp(Math.abs(s.ph-p.phsp)-0.3,0.02);chat2+=Math.abs(s.u2-lastU2);lastU2=s.u2;
       minC=Math.min(minC,c);maxC=Math.max(maxC,c);minPh=Math.min(minPh,s.ph);maxPh=Math.max(maxPh,s.ph)}
   }
-  return {eCl:eCl/n,lo:lo/n,hi:hi/n,chat:chat/n,ePh:ePh/n,phOut:phOut/n,chat2:chat2/n,minC,maxC,minPh,maxPh,kg:s.dosed-startKg,co2:(s.co2used-startCo2)*1.83/1000};
+  return {eCl:eCl/n,lo:lo/n,hi:hi/n,loS:loS/n,hiS:hiS/n,phS:phS/n,chat:chat/n,ePh:ePh/n,phOut:phOut/n,chat2:chat2/n,minC,maxC,minPh,maxPh,kg:s.dosed-startKg,co2:(s.co2used-startCo2)*1.83/1000};
 }
 function scoreRun(r,p,loop){
-  return loop==='cl'? r.eCl/p.sp+20*r.lo+5*r.hi+0.002*r.chat
-                    : r.ePh/0.1+20*r.phOut+0.002*r.chat2;
+  return loop==='cl'? r.eCl/p.sp+20*r.loS+5*r.hiS+0.002*r.chat
+                    : r.ePh/0.1+20*r.phS+0.002*r.chat2;
 }
-function evaluate(id,p,loop){
-  const per=VARIANTS.map(v=>{const q=v.f(p);const rs=SEEDS.map(sd=>runDay(id,q,sd));
+// Probe drift is switched off while scoring: drift is a calibration problem, and no gains can fix an error the probe can't see.
+function evaluate(id,p,loop,variants,seeds){
+  p={...p,cldrift:0,phdrift:0};variants=variants||VARIANTS;seeds=seeds||SEEDS;
+  const per=variants.map(v=>{const q=v.f(p);const rs=seeds.map(sd=>runDay(id,q,sd));
     const J=rs.reduce((a,r)=>a+scoreRun(r,q,loop),0)/rs.length;
     const avg=k=>rs.reduce((a,r)=>a+r[k],0)/rs.length;
     return {name:v.name,J,eCl:avg('eCl'),lo:avg('lo'),hi:avg('hi'),ePh:avg('ePh'),phOut:avg('phOut'),
@@ -308,34 +362,65 @@ function evaluate(id,p,loop){
   const mean=per.reduce((a,v)=>a+v.J,0)/per.length,worst=Math.max(...per.map(v=>v.J));
   return {J:0.5*(mean+worst),per};
 }
+// the controller settings a loop is running now (P mode has no I or D)
+function current(p,loop){return loop==='cl'?{xp:p.xp,tn:p.mode==='pid'?p.tn:0,tv:p.mode==='pid'?p.tv:0}:{xp:p.phxp,tn:p.phtn,tv:p.phtv||0}}
+// robustness of a set of settings: the nominal plant, plus the worst Ms across the plant versions
+function robustness(p,loop,o){const r=robust(linModel(p,loop),o);r.worstMs=Math.max(...VARIANTS.map(v=>robust(linModel(v.f(p),loop),o).Ms));return r}
 // gains <-> Dulcomarin settings. Kp in % per unit, Ki in % per unit per minute, Kd in % per (unit per minute)
 const BOUNDS={cl:{kp:[0.5,200],ki:[1e-4,5],kd:[1e-3,5000]},ph:{kp:[5,5000],ki:[1e-3,50],kd:[1e-2,20000]}};
 function toSettings(g){const xp=100/g.kp,tn=g.kp/g.ki,tv=g.kd/g.kp;return {xp,tn,tv}}
-function apply(p,loop,g,floors){
-  const b=BOUNDS[loop],s=toSettings(g),offI=g.ki<=b.ki[0]*1.01,offD=g.kd<=b.kd[0]*1.01;
-  return loop==='cl'?{...p,mode:'pid',xp:s.xp,tn:offI?0:s.tn,tv:offD?0:s.tv}:{...p,phxp:s.xp,phtn:offI?0:s.tn,phtv:offD?0:s.tv};
-}
+// I or D counts as off at its floor; a Tv under 3 seconds also counts as off
+function offs(loop,g){const b=BOUNDS[loop];return {offI:g.ki<=b.ki[0]*1.01,offD:g.kd<=b.kd[0]*1.01||g.kd/g.kp<0.05}}
+function settingsOf(loop,g){const s=toSettings(g),o=offs(loop,g);return {xp:s.xp,tn:o.offI?0:s.tn,tv:o.offD?0:s.tv}}
+function withSettings(p,loop,s){return loop==='cl'?{...p,mode:'pid',xp:s.xp,tn:s.tn,tv:s.tv}:{...p,phxp:s.xp,phtn:s.tn,phtv:s.tv}}
+function apply(p,loop,g){return withSettings(p,loop,settingsOf(loop,g))}
+// Method: maximise disturbance rejection subject to a robustness limit (Åström and Hägglund's MIGO idea), with the
+// full simulator as the measure of disturbance rejection. Settings over the LIMITS are rejected
+// before they are ever simulated. The search starts from the SIMC textbook settings and from a coarse grid, then runs a
+// pattern search along the directions a technician would turn: Xp alone (Tn and Tv held), Tn alone, Tv alone.
 function tune(id,p,loop,progress,noD){
   const b=BOUNDS[loop],L=Math.log10,keys=['kp','ki','kd'];
   const lo=keys.map(k=>L(b[k][0])),hi=keys.map(k=>L(b[k][1]));
-  const cache=new Map();let evals=0;
+  const cache=new Map();let evals=0,rejected=0;
+  const gOf=x=>({kp:10**x[0],ki:10**x[1],kd:10**x[2]});
+  const ok=x=>{const r=robustness(p,loop,settingsOf(loop,gOf(x)));return r.Ms<=LIMITS.ms&&isFinite(r.worstMs)};
   const f=x=>{const key=x.map(v=>v.toFixed(3)).join(',');if(cache.has(key))return cache.get(key);
-    const g={kp:10**x[0],ki:10**x[1],kd:10**x[2]};const r=evaluate(id,apply(p,loop,g),loop);evals++;if(progress)progress(evals);cache.set(key,r.J);return r.J};
-  // 1) coarse grid, including the "off" floor for I and D
+    let J=Infinity;if(ok(x)){J=evaluate(id,apply(p,loop,gOf(x)),loop).J;evals++;if(progress)progress(evals)}else rejected++;
+    cache.set(key,J);return J};
+  const clamp=x=>x.map((v,i)=>Math.min(hi[i],Math.max(lo[i],v)));
+  const xOf=s=>clamp([L(100/s.xp),s.tn>0?L(100/s.xp/s.tn):lo[1],s.tv>0&&!noD?L(100/s.xp*s.tv):lo[2]]);
+  // 1) starts: the SIMC settings (backed off in Xp until robust enough) and the best robust point of a coarse grid
+  const tb=simc(p,loop);if(noD)tb.tv=0;
+  let xs=xOf(tb);for(let i=0;i<20&&!ok(xs);i++)xs=clamp(xs.map((v,j)=>j&&v<=lo[j]+1e-9?v:v-0.1));
   const gkp=[],gki=[lo[1]],gkd=[lo[2]];
   for(let i=0;i<7;i++)gkp.push(lo[0]+(hi[0]-lo[0])*i/6);
   for(let i=0;i<4;i++)gki.push(lo[1]+1+(hi[1]-lo[1]-1)*i/3);
   for(let i=0;i<3;i++)gkd.push(lo[2]+1+(hi[2]-lo[2]-1)*i/2);
-  let best=null,bJ=Infinity;
-  for(const a of gkp)for(const c of gki)for(const d of (noD?[lo[2]]:gkd)){const x=[a,c,d],J=f(x);if(J<bJ){bJ=J;best=x}}
-  // 2) deterministic pattern search in log space, halving the step until 0.03 decades
-  let stepSz=0.5;
-  while(stepSz>=0.03){let improved=false;
-    for(let dim=0;dim<(noD?2:3);dim++)for(const sg of [1,-1]){const x=best.slice();x[dim]=Math.min(hi[dim],Math.max(lo[dim],x[dim]+sg*stepSz));const J=f(x);if(J<bJ-1e-9){bJ=J;best=x;improved=true}}
-    if(!improved)stepSz/=2}
-  const g={kp:10**best[0],ki:10**best[1],kd:10**best[2]};
-  return {gains:g,offI:g.ki<=b.ki[0]*1.01,offD:g.kd<=b.kd[0]*1.01,settings:toSettings(g),J:bJ,evals,detail:evaluate(id,apply(p,loop,g),loop)};
+  let gb=null,gJ=Infinity;
+  for(const a of gkp)for(const c of gki)for(const d of (noD?[lo[2]]:gkd)){const x=[a,c,d],J=f(x);if(J<gJ){gJ=J;gb=x}}
+  // 2) pattern search from each start, halving the step until 0.02 decades. Changing Xp never switches I or D back on from "off".
+  const dirs=[[1,1,1],[0,1,0]].concat(noD?[]:[[0,0,1]]);
+  const search=x0=>{let best=x0,bJ=f(x0),st=0.4;
+    while(st>=0.02){let improved=false;
+      for(const d of dirs)for(const sg of [1,-1]){
+        const xc=clamp(best.map((v,i)=>d[i]&&!(d[0]&&i>0&&v<=lo[i]+1e-9)?v+sg*st*d[i]:v));
+        if(xc.every((v,i)=>v===best[i]))continue;const J=f(xc);if(J<bJ-1e-9){bJ=J;best=xc;improved=true}}
+      if(!improved)st/=2}
+    return {x:best,J:bJ}};
+  const runs=[gb?search(gb):null,search(xs)].filter(r=>r&&isFinite(r.J)).sort((a,b)=>a.J-b.J);
+  const best=runs[0].x,g=gOf(best),o=offs(loop,g),s=settingsOf(loop,g),fin=apply(p,loop,g);
+  return {gains:g,offI:o.offI,offD:o.offD,settings:s,J:runs[0].J,evals,rejected,
+    detail:evaluate(id,fin,loop),rob:robustness(p,loop,s),val:evaluate(id,fin,loop,VAL_VARIANTS,VAL_SEEDS).J,
+    textbook:{settings:tb,rob:robustness(p,loop,tb),J:evaluate(id,withSettings(p,loop,tb),loop).J}};
 }
+// the whole procedure for one pool, in the real-world order: pH first (chlorine readings depend on it), then chlorine
+function tunePool(id,p,cmp,progress){const pr=l=>progress?n=>progress(l,n):null,out={};
+  out.basePh=evaluate(id,p,'ph');out.basePh.rob=robustness(p,'ph',current(p,'ph'));
+  out.ph=tune(id,p,'ph',pr('pH'));if(cmp)out.phNoD=tune(id,p,'ph',pr('pH without D'),true);
+  const pp=apply(p,'ph',out.ph.gains);
+  out.base=evaluate(id,pp,'cl');out.base.rob=robustness(pp,'cl',current(pp,'cl'));out.base.val=evaluate(id,pp,'cl',VAL_VARIANTS,VAL_SEEDS).J;
+  out.cl=tune(id,pp,'cl',pr('chlorine'));if(cmp)out.clNoD=tune(id,pp,'cl',pr('chlorine without D'),true);
+  out.final=apply(pp,'cl',out.cl.gains);return out}
 </script>
 <script>
 {
@@ -492,17 +577,28 @@ const TR={};let worker=null;
 const fm=v=>{const a=Math.abs(v);return a>=100?v.toFixed(0):a>=10?v.toFixed(1):a>=1?v.toFixed(2):v.toPrecision(2)};
 const gc=r=>`<td>${fm(r.gains.kp)}</td><td class="${r.offI?'zero':''}">${r.offI?'≈ 0':fm(r.gains.ki)}</td><td class="${r.offD?'zero':''}">${r.offD?'≈ 0':fm(r.gains.kd)}</td>`;
 const sc=r=>`<td>${fm(r.settings.xp)}</td><td>${r.offI?'off':fm(r.settings.tn)}</td><td>${r.offD?'off':fm(r.settings.tv)}</td>`;
+const msf=r=>isFinite(r.Ms)?r.Ms.toFixed(2):'cycles';
+const gmf=r=>r.stable?(isFinite(r.gm)?r.gm.toFixed(1)+'×':'large'):'–';
+const st=s=>`<td>${fm(s.xp)}</td><td>${s.tn>0?fm(s.tn):'off'}</td><td>${s.tv>0?fm(s.tv):'off'}</td>`;
 function renderTune(){
   const ids=IDS.filter(id=>TR[id]);if(!ids.length){$('tuneOut').innerHTML='';return}
-  let html=ids.map(id=>{const o=TR[id];
-    const main=[['Chlorine',o.cl,o.base.J],['pH',o.ph,o.basePh.J]];
-    const noD=[o.clNoD?['Chlorine',o.clNoD,o.base.J]:null,o.phNoD?['pH',o.phNoD,o.basePh.J]:null].filter(Boolean);
+  let html=ids.map(id=>{const o=TR[id],p=P[id];
+    const main=[['pH',o.ph,o.basePh.J],['Chlorine',o.cl,o.base.J]];
+    const noD=[o.phNoD?['pH',o.phNoD,o.basePh.J]:null,o.clNoD?['Chlorine',o.clNoD,o.base.J]:null].filter(Boolean);
+    const rob=[['pH',o.basePh,o.ph,{xp:p.phxp,tn:p.phtn,tv:p.phtv||0}],['Chlorine',o.base,o.cl,{xp:p.xp,tn:p.mode==='pid'?p.tn:0,tv:p.mode==='pid'?p.tv:0}]].map(([n,b,r,now])=>
+      `<tr><td>${n}, now${p.mode!=='pid'&&n==='Chlorine'?' (P only)':''}</td>${st(now)}<td>${fm(b.J)}</td><td>${msf(b.rob)}</td><td>${gmf(b.rob)}</td></tr>
+       <tr><td>${n}, textbook</td>${st(r.textbook.settings)}<td>${fm(r.textbook.J)}</td><td>${msf(r.textbook.rob)}</td><td>${gmf(r.textbook.rob)}</td></tr>
+       <tr><td>${n}, tuned</td>${st(r.settings)}<td>${fm(r.J)}</td><td>${msf(r.rob)}</td><td>${gmf(r.rob)}</td></tr>`).join('');
     const stress=o.cl.detail.per.map((v,i)=>{const b=o.base.per[i];return `<tr><td>${v.name}</td><td>${fm(b.minC)}–${fm(b.maxC)}</td><td>${(b.lo*100).toFixed(1)}%</td><td>${fm(v.minC)}–${fm(v.maxC)}</td><td>${(v.lo*100).toFixed(1)}%</td></tr>`}).join('');
     const stressPh=o.ph.detail.per.map((v,i)=>{const b=o.basePh.per[i];return `<tr><td>${v.name}</td><td>${b.minPh.toFixed(2)}–${b.maxPh.toFixed(2)}</td><td>${v.minPh.toFixed(2)}–${v.maxPh.toFixed(2)}</td></tr>`}).join('');
     return `<div class="tuned"><h3>${META[id].name}</h3>
       <div class="scroll"><table class="res num"><thead><tr><th>Loop</th><th>Xp</th><th>Tn (min)</th><th>Tv (min)</th><th>Score now → tuned</th></tr></thead><tbody>
       ${main.map(([n,r,b])=>`<tr><td>${n}</td>${sc(r)}<td>${fm(b)} → ${fm(r.J)}</td></tr>`).join('')}</tbody></table></div>
-      <p class="note">Lower score is better. Xp, Tn and Tv are what you'd enter on the Dulcomarin.</p>
+      <p class="note">Lower score is better. Xp, Tn and Tv are what you'd enter on the Dulcomarin. pH was tuned first, then chlorine with the new pH settings in place.</p>
+      <details class="more"><summary>How robust is it?</summary>
+        <div class="scroll"><table class="res num"><thead><tr><th>Settings</th><th>Xp</th><th>Tn</th><th>Tv</th><th>Score</th><th>Ms</th><th>Gain margin</th></tr></thead><tbody>${rob}</tbody></table></div>
+        <p class="note">Ms shows how close a loop comes to cycling on its own. Near 1 is calm, 2 is the brisk end of what control textbooks advise, and “cycles” means it oscillates by itself, held in check only by the feeder's limits. Gain margin is how many times stronger the plant could respond before it starts cycling. Textbook is the SIMC rule (Skogestad, 2003) worked straight from the model's delays and lags, and is where the search starts.</p>
+        <p class="note">On days the search never saw (new random days, plus a plant with twice the delays), chlorine scores ${fm(o.cl.val)} tuned against ${fm(o.base.val)} now. Close to the tuned score of ${fm(o.cl.J)} means the settings aren't overfitted to the test day.</p></details>
       <details class="more"><summary>Show as P, I and D gains</summary><div class="scroll"><table class="res num"><thead><tr><th>Loop</th><th>Kp</th><th>Ki</th><th>Kd</th></tr></thead><tbody>${main.map(([n,r])=>`<tr><td>${n}</td>${gc(r)}</tr>`).join('')}</tbody></table></div>
         <p class="note">Kp is % output per mg/L for chlorine, or per pH unit. Ki is % per unit per minute. Kd is % per (unit per minute).</p></details>
       ${noD.length?`<details class="more"><summary>Compare with the best settings without D</summary><div class="scroll"><table class="res num"><thead><tr><th>Loop</th><th>Xp</th><th>Tn (min)</th><th>Score</th></tr></thead><tbody>${noD.map(([n,r])=>`<tr><td>${n}</td><td>${fm(r.settings.xp)}</td><td>${r.offI?'off':fm(r.settings.tn)}</td><td>${fm(r.J)}</td></tr>`).join('')}</tbody></table></div></details>`:''}
@@ -519,13 +615,8 @@ function renderTune(){
 function startTune(ids){
   if(worker){worker.terminate();worker=null}
   const src=$('core').textContent+`
-onmessage=e=>{const {ids,P,cmp}=e.data;
- for(const id of ids){let p=P[id];const out={};const pr=l=>n=>postMessage({prog:id,loop:l,n});
-  out.base=evaluate(id,p,'cl');out.cl=tune(id,p,'cl',pr('chlorine'));
-  if(cmp)out.clNoD=tune(id,p,'cl',pr('chlorine without D'),true);
-  const pc=apply(p,'cl',out.cl.gains);out.basePh=evaluate(id,pc,'ph');out.ph=tune(id,pc,'ph',pr('pH'));
-  if(cmp)out.phNoD=tune(id,pc,'ph',pr('pH without D'),true);
-  out.final=apply(pc,'ph',out.ph.gains);postMessage({done:id,out})}
+onmessage=e=>{const {ids,P,cmp,ms}=e.data;LIMITS.ms=ms;
+ for(const id of ids){const out=tunePool(id,P[id],cmp,(loop,n)=>postMessage({prog:id,loop,n}));postMessage({done:id,out})}
  postMessage({finished:true})}`;
   const done=msg=>{$('tuneStatus').textContent=msg;worker=null;$('tuneSel').disabled=false;$('tuneAll').disabled=false};
   try{worker=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})))}catch(err){done('This browser blocked the background tuner, so auto-tune can’t run here.');return}
@@ -536,7 +627,7 @@ onmessage=e=>{const {ids,P,cmp}=e.data;
     if(d.finished)done(`Done in ${Math.round((Date.now()-t0)/1000)} seconds.`)};
   worker.onerror=()=>done('The tuner stopped with an error. Try again, or tune one pool at a time.');
   $('tuneSel').disabled=true;$('tuneAll').disabled=true;$('tuneStatus').textContent='Starting…';
-  worker.postMessage({ids,P:JSON.parse(JSON.stringify(P)),cmp:$('cmpD').checked});
+  worker.postMessage({ids,P:JSON.parse(JSON.stringify(P)),cmp:$('cmpD').checked,ms:+$('tuneMs').value});
 }
 $('tuneSel').onclick=()=>startTune([sel]);$('tuneAll').onclick=()=>startTune(IDS);
 
