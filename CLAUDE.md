@@ -68,14 +68,17 @@ To run the page, open `index.html` in a browser. There's no build step and no de
 
 **Findings so far (model only, not yet tried on the real plant)**
 - I is needed on every loop.
-- D gives a large improvement on the chlorine loops, roughly halving the worst-case score, and that holds with noisy probes. D is about zero on pH.
-- Naive volume scaling of Xp (leisure ≈ 8.7 × the 25 m pool's) wasn't supported. The tuned ratio was about 1.7.
-- Tuned chlorine settings: spa Xp 23.5, Tn 25, Tv 30. Leisure Xp 9.3, Tn 63, Tv 30. 25 m Xp 5.6, Tn 329, Tv 8 (all minutes).
+- D gives a large improvement on the spa and leisure chlorine loops, roughly halving the score or better, and that holds with noisy probes. On the 25 m pool D is about zero (Tv ≈ 0 makes no difference). D is about zero on pH.
+- Naive volume scaling of Xp (leisure ≈ 8.7 × the 25 m pool's) wasn't supported. The tuned ratio was about 1.2.
+- Tuned settings, re-run 30 Nov 2026 after the anti-windup fix (all minutes):
+  - Chlorine: spa Xp 10.0, Tn 42, Tv 22. Leisure Xp 9.3, Tn 54, Tv 28. 25 m Xp 7.5, Tn 439, Tv off.
+  - pH: spa Xp 0.22, Tn 103. Leisure Xp 0.17, Tn 119. 25 m still runs to the gain bound (Xp 0.02, Tn about 1280).
+  - Earlier chlorine results (before the fix): spa Xp 23.5, Tn 25, Tv 30. Leisure Xp 9.3, Tn 63, Tv 30. 25 m Xp 5.6, Tn 329, Tv 8.
 - Check the Dulcomarin's units for Tn and Tv. These assume minutes.
 
 ## Open items
 
-1. **The tuner chases probe drift on pH.** Default drift is on (pH 0.01 per day), so the pH tune can run to the gain bound (Xp about 0.02). Drift is a calibration problem, not a tuning one. Consider zeroing drift during tuning, or scoring against the probe as well as the true value.
+1. **The tuner chases probe drift on pH.** Default drift is on (pH 0.01 per day), so the pH tune can run to the gain bound (Xp about 0.02). Since the anti-windup fix (30 Nov 2026) this only happens on the 25 m pool. The spa and leisure pH tunes now settle well inside the bounds. Drift is a calibration problem, not a tuning one. Consider zeroing drift during tuning, or scoring against the probe as well as the true value.
 2. **Tuning order:** switch to pH first, then chlorine, with an option to change compensation between the two, to match the real-world procedure. Add a pH probe calibration-error version of the plant to the stress test.
 3. **System identification:** fit the plant numbers to real Dulcomarin archive data (the SD card logs). Replay the recorded output % into the model and fit the dead time, dissolution and mixing times, feeder strength, background and bather demand, CO₂ strength and aeration loss. Validate on a day the fit hasn't seen. Attendance by hour, DPD logs and the ProCal plate ratings would help.
 4. Confirm the 25 m pool's real set point and Xp, the pH set points and Xp, alkalinity, and whether pH compensation is enabled on each Cl free module.

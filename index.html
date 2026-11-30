@@ -137,8 +137,8 @@ label.f input,label.f select{display:block;width:100%;min-height:44px;margin-top
     </div>
     <div class="toggles">
       <label class="chk"><input type="checkbox" id="tActual"> Actual water</label>
-      <label class="chk"><input type="checkbox" id="tDose" checked> Dosing</label>
-      <label class="chk"><input type="checkbox" id="tBath" checked> Bathers</label>
+      <label class="chk"><input type="checkbox" id="tDose"> Dosing</label>
+      <label class="chk"><input type="checkbox" id="tBath"> Bathers</label>
     </div>
   </div>
   <div class="fig"><canvas id="cv" role="img" aria-label="Trend for the selected pool"></canvas></div>
@@ -208,31 +208,43 @@ function pidStep(s,k,e,pv,o,cyc){
   const Kp=100/o.xp;let D=0;
   if(o.tv>0){const sl=(pv-s[k+'last'])/cyc;s[k+'D']=0.7*s[k+'D']+0.3*(-Kp*o.tv*60*sl);D=s[k+'D']}else s[k+'D']=0;
   s[k+'last']=pv;
-  if(o.tn>0){const ui=s[k+'I']+Kp*e*cyc/(o.tn*60);if(!((o.basic||0)+Kp*e+ui+D>100&&e>0))s[k+'I']=Math.max(-30,Math.min(100,ui))}else s[k+'I']=0;
+  // anti-windup: hold the integral while the output is pinned at either limit (0% or the max) and the error would push it further
+  if(o.tn>0){const ui=s[k+'I']+Kp*e*cyc/(o.tn*60),raw=(o.basic||0)+Kp*e+ui+D,top=o.max||100;
+    if(!((raw>top&&e>0)||(raw<0&&e<0)))s[k+'I']=Math.max(-30,Math.min(100,ui))}else s[k+'I']=0;
   return (o.basic||0)+Kp*e+s[k+'I']+D;
 }
 function newState(p,seed){
   const alk=p.ta/50,co2=alk/Math.pow(10,p.phsp-pK1(p.temp));
   return {rng:mulberry32(seed==null?(Math.random()*1e9|0):seed),clErr:(p.clcal||0)/100,phErr:p.phcal||0,t:0,C:p.sp,probe:p.sp,clI:0,clD:0,cllast:p.sp,clowed:0,on2p:false,
     feedQ:new Array(qn(p.td)).fill(0),fi:0,sampQ:new Array(qn(p.ts)).fill([p.sp,p.phsp]),si:0,d1:0,d2:0,mx:0,b:0,left:0,mult:1,cyc:0,u:0,dosed:0,
-    alk,co2,cmx:0,ph:p.phsp,phProbe:p.phsp,phI:0,phD:0,phlast:p.phsp,phowed:0,left2:0,cyc2:0,u2:0,co2used:0,shown:p.sp,hist:[]};
+    alk,co2,cmx:0,ph:p.phsp,phProbe:p.phsp,phI:0,phD:0,phlast:-p.phsp,phowed:0,left2:0,cyc2:0,u2:0,ud:0,u2d:0,co2used:0,shown:p.sp,hist:[]};
 }
+// resize a ring buffer (oldest item at index i) to length n, keeping what's already in it.
+// Longer: pad in front, so existing items arrive later. Shorter: the oldest items arrive together, combined by merge (or the newest of them kept).
+function resizeQ(q,i,n,pad,merge){const o=[];for(let j=0;j<q.length;j++)o.push(q[(i+j)%q.length]);
+  if(n>=o.length)return new Array(n-o.length).fill(pad===undefined?o[0]:pad).concat(o);
+  const head=o.slice(0,o.length-n+1);return [merge?head.reduce(merge):head[head.length-1]].concat(o.slice(o.length-n+1))}
 function step(s,p){
   const R=s.rng;
-  if(s.feedQ.length!==qn(p.td)){s.feedQ=new Array(qn(p.td)).fill(0);s.fi=0}
-  if(s.sampQ.length!==qn(p.ts)){s.sampQ=new Array(qn(p.ts)).fill([s.C,s.ph]);s.si=0}
+  if(s.feedQ.length!==qn(p.td)){s.feedQ=resizeQ(s.feedQ,s.fi,qn(p.td),0,(a,b)=>a+b);s.fi=0}
+  if(s.sampQ.length!==qn(p.ts)){s.sampQ=resizeQ(s.sampQ,s.si,qn(p.ts));s.si=0}
   if(s.cyc<=0){
     let u;
-    if(p.mode==='manual')u=p.manual;
-    else if(p.mode==='2p'){if(s.probe<p.sp-p.hyst/2)s.on2p=true;else if(s.probe>p.sp+p.hyst/2)s.on2p=false;u=s.on2p?100:0}
-    else{const pv=s.probe+p.noise*randnFrom(R);u=pidStep(s,'cl',p.sp-pv,pv,{xp:p.xp,tn:p.mode==='pid'?p.tn:0,tv:p.mode==='pid'?p.tv:0,basic:p.basic},p.cycle)}
-    u=Math.max(0,Math.min(100,u));if(p.maxlim>0)u=Math.min(u,p.maxlim);s.u=u;
-    s.left=pwm(s,'cl',u,p.cycle,p.minOn);s.mult=Math.max(0.1,1+p.var/100*randnFrom(R));s.cyc=p.cycle;
+    const top=p.maxlim>0?Math.min(100,p.maxlim):100;
+    if(p.mode==='manual'||p.mode==='2p'){
+      if(p.mode==='manual')u=p.manual;
+      else{if(s.probe<p.sp-p.hyst/2)s.on2p=true;else if(s.probe>p.sp+p.hyst/2)s.on2p=false;u=s.on2p?100:0}
+      // keep the PID's derivative memory current, so switching back to P or PID doesn't kick
+      s.cllast=s.probe;s.clD=0;
+    }
+    else{const pv=s.probe+p.noise*randnFrom(R);u=pidStep(s,'cl',p.sp-pv,pv,{xp:p.xp,tn:p.mode==='pid'?p.tn:0,tv:p.mode==='pid'?p.tv:0,basic:p.basic,max:top},p.cycle)}
+    u=Math.max(0,Math.min(top,u));s.u=u;
+    s.left=pwm(s,'cl',u,p.cycle,p.minOn);s.ud=s.left/p.cycle*100;s.mult=Math.max(0.1,1+p.var/100*randnFrom(R));s.cyc=p.cycle;
   }
   s.cyc-=DT;
   if(s.cyc2<=0){
     const phv=s.phProbe+(p.phnoise||0.005)*randnFrom(R);const u2=Math.max(0,Math.min(100,pidStep(s,'ph',phv-p.phsp,-phv,{xp:p.phxp,tn:p.phtn,tv:p.phtv||0},p.phcyc)));
-    s.u2=u2;s.left2=pwm(s,'ph',u2,p.phcyc,p.phmin);s.cyc2=p.phcyc;
+    s.u2=u2;s.left2=pwm(s,'ph',u2,p.phcyc,p.phmin);s.u2d=s.left2/p.phcyc*100;s.cyc2=p.phcyc;
   }
   s.cyc2-=DT;
   let g=0;if(s.left>0){const d=Math.min(DT,s.left);s.left-=d;const kg=p.cap/3600*d*s.mult;s.dosed+=kg;g=kg*1000*p.avail/100}
@@ -329,7 +341,7 @@ function tune(id,p,loop,progress,noD){
 {
 const $=id=>document.getElementById(id);
 const WIN=480;
-const stepUI=(s,p)=>{step(s,p);if(s.t%60===0){s.shown=Math.max(0,s.probe+p.noise*randnFrom(s.rng));s.hist.push({t:s.t/60,tc:s.C,tph:s.ph,c:s.shown,u:s.u,b:s.b,k:s.dosed,ph:s.phProbe,u2:s.u2,g:s.co2used});if(s.hist.length>WIN+2)s.hist.shift()}};
+const stepUI=(s,p)=>{step(s,p);if(s.t%60===0){s.shown=Math.max(0,s.probe+p.noise*randnFrom(s.rng));s.hist.push({t:s.t/60,tc:s.C,tph:s.ph,c:s.shown,u:s.u,d:s.ud,d2:s.u2d,b:s.b,k:s.dosed,ph:s.phProbe,u2:s.u2,g:s.co2used});if(s.hist.length>WIN+2)s.hist.shift()}};
 const COMMON={mode:'p',basic:0,tn:120,tv:0,maxlim:0,manual:10,hyst:0.4,cycle:60,minOn:5,var:15,avail:65,ts:1,tp:2,noise:0.02,clcal:0,cldrift:0.5,phcal:0,phdrift:0.01,
   phsp:7.4,phxp:0.5,phtn:0,phtv:0,phcyc:60,phmin:5,abs:70,ta:100,comp:'on'};
 const DEF={
@@ -361,7 +373,7 @@ const SIGNED=['clcal','phcal','phdrift'];
 function load(){try{const j=JSON.parse(localStorage.getItem('poolsim.v4')||'{}');const o={};for(const id of IDS)o[id]={...DEF[id],...(j[id]||{})};return o}catch(e){const o={};for(const id of IDS)o[id]={...DEF[id]};return o}}
 function save(){try{localStorage.setItem('poolsim.v4',JSON.stringify(P))}catch(e){}}
 const P=load();const S={};
-let sel='spa',view='cl',speed=10,running=true,last=null,acc=0;
+let sel='spa',view='cl',speed=10,running=true,last=null,acc=0,lastRead=-1e9;
 function warm(id){const b=S[id]?S[id].b:0;S[id]=newState(P[id]);for(let i=0;i<8*3600/DT;i++)stepUI(S[id],P[id]);S[id].b=b}
 
 // pool switch
@@ -437,8 +449,8 @@ function draw(){
   const stripLab=(t)=>{ctx.fillStyle=C.quiet;ctx.font='12px "Atkinson Hyperlegible Next",system-ui,sans-serif';ctx.fillText(t,2,sy+strip/2)};
   const base=()=>{ctx.strokeStyle=C.rule;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(L,sy+strip);ctx.lineTo(W-R,sy+strip);ctx.stroke()};
   if(showD){stripLab(cl?'Dose':'CO₂');base();ctx.fillStyle=cl?C.dpd:C.gas;ctx.globalAlpha=.55;
-    for(let i=1;i<H0.length;i++){const u=cl?H0[i].u:H0[i].u2;if(u>0){const hh=Math.max(1,u/100*strip);ctx.fillRect(x(H0[i-1].t),sy+strip-hh,x(H0[i].t)-x(H0[i-1].t)+.5,hh)}}ctx.globalAlpha=1;sy+=strip+gap}
-  if(showB){stripLab('Bathers');base();ctx.fillStyle=C.water;ctx.globalAlpha=.45;const bm=Math.max(META[sel].max*0.6,1);
+    for(let i=1;i<H0.length;i++){const u=cl?(H0[i].d??H0[i].u):(H0[i].d2??H0[i].u2);if(u>0){const hh=Math.max(1,u/100*strip);ctx.fillRect(x(H0[i-1].t),sy+strip-hh,x(H0[i].t)-x(H0[i-1].t)+.5,hh)}}ctx.globalAlpha=1;sy+=strip+gap}
+  if(showB){stripLab('Bathers');base();ctx.fillStyle=C.gas;ctx.globalAlpha=.45;const bm=Math.max(META[sel].max*0.6,1);
     for(let i=1;i<H0.length;i++){const b=H0[i].b;if(b>0){const hh=Math.min(1,b/bm)*strip;ctx.fillRect(x(H0[i-1].t),sy+strip-hh,x(H0[i].t)-x(H0[i-1].t)+.5,hh)}}ctx.globalAlpha=1}
   ctx.fillStyle=C.quiet;ctx.font='12px "Atkinson Hyperlegible Next",system-ui,sans-serif';ctx.textBaseline='alphabetic';
   for(let h=Math.ceil(tStart/60);h*60<=tEnd;h++){const xx=x(h*60);if(xx<L+12||xx>W-34)continue;const hh=((h%24)+24)%24;if(!narrow||hh%2===0)ctx.fillText(String(hh).padStart(2,'0')+':00',xx-17,H-4)}
@@ -452,7 +464,9 @@ function readouts(){
   $('sPh').textContent=(showA?`Actual ${s.ph.toFixed(2)}, `:'')+`CO₂ ${s.u2.toFixed(0)}%`;
   $('bCount').textContent=s.b;
   for(const id of IDS){const q=S[id],qp=P[id],v=q.shown??q.probe,el=$('pv-'+id);el.innerHTML=`<b>${v.toFixed(2)}</b> mg/L<br>pH ${q.phProbe.toFixed(2)}`;el.classList.toggle('warn',v<qp.lo||v>qp.hi)}
-  if(H0.length>10){let mn=1e9,mx=-1e9,sum=0,out=0,pmn=99,pmx=0;for(const h of H0){mn=Math.min(mn,h.c);mx=Math.max(mx,h.c);sum+=h.c;if(h.c<p.lo||h.c>p.hi)out++;pmn=Math.min(pmn,h.ph);pmx=Math.max(pmx,h.ph)}
+  // leave the summary and "More numbers" alone while someone is selecting text in them, so it can be copied
+  const ts=getSelection(),holding=ts&&!ts.isCollapsed&&($('facts').contains(ts.anchorNode)||$('summary').contains(ts.anchorNode));
+  if(H0.length>10&&!holding){let mn=1e9,mx=-1e9,sum=0,out=0,pmn=99,pmx=0;for(const h of H0){mn=Math.min(mn,h.c);mx=Math.max(mx,h.c);sum+=h.c;if(h.c<p.lo||h.c>p.hi)out++;pmn=Math.min(pmn,h.ph);pmx=Math.max(pmx,h.ph)}
     const hrs=(H0[H0.length-1].t-H0[0].t)/60,kg=(H0[H0.length-1].k-H0[0].k)/hrs*24,co2kg=(H0[H0.length-1].g-H0[0].g)/hrs*24*1.83/1000,pct=Math.round(out/H0.length*100);
     $('summary').textContent=`Over the last ${Math.round(hrs)} hours, chlorine read between ${mn.toFixed(2)} and ${mx.toFixed(2)} mg/L, averaging ${(sum/H0.length).toFixed(2)}, and was ${pct?`outside the alarm lines ${pct}% of the time`:'inside the alarm lines throughout'}. pH stayed between ${pmn.toFixed(2)} and ${pmx.toFixed(2)}.`;
     const sg=v=>(v>=0?'+':'')+v;
@@ -461,7 +475,8 @@ function readouts(){
 }
 function frame(ts){if(last===null)last=ts;const dr=Math.min(.1,(ts-last)/1000);last=ts;
   if(running){acc+=dr*speed*60;let n=0;while(acc>=DT&&n<8000){for(const id of IDS)stepUI(S[id],P[id]);acc-=DT;n++}}
-  draw();readouts();requestAnimationFrame(frame)}
+  // the chart redraws every frame; the text readouts only need about four updates a second
+  draw();if(ts-lastRead>=250){readouts();lastRead=ts}requestAnimationFrame(frame)}
 
 // controls
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{view=b.dataset.view;document.querySelectorAll('[data-view]').forEach(o=>o.setAttribute('aria-selected',o===b));setKey()}));
