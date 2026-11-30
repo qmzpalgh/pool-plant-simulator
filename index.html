@@ -172,7 +172,7 @@ label.f input,label.f select{display:block;width:100%;min-height:44px;margin-top
   <h2>Auto-tune</h2>
   <details class="fold" id="tuneFold"><summary><span><span class="t">Find PID gains automatically</span><span class="v">Starts from the textbook settings, then searches for the best that stay robust</span></span></summary>
     <div class="body">
-      <p class="note" style="margin-top:0">Each loop runs the same 24-hour test day: an empty night, a busy day peaking after school, and a 20-minute rush at 3 pm. That day runs as modelled, with slower lags and a stronger feeder, with a weaker feeder and busier water, and with noisy probes. The search starts from the textbook (SIMC) settings and keeps the settings with the best worst case. It skips any setting that would bring the loop too close to cycling, or that cycles on any version of the plant. pH is tuned first, then chlorine, as on the real plant. Seeds are fixed, so the same settings always give the same answer.</p>
+      <p class="note" style="margin-top:0">Each loop runs the same 24-hour test day: a busy day shaped like November 2026's head counts (30% above the average day), and a 20-minute rush at 3 pm. That day runs as modelled, with slower lags and a stronger feeder, with a weaker feeder and busier water, and with noisy probes. The search starts from the textbook (SIMC) settings and keeps the settings with the best worst case. It skips any setting that would bring the loop too close to cycling, or that cycles on any version of the plant. pH is tuned first, then chlorine, as on the real plant. Seeds are fixed, so the same settings always give the same answer.</p>
       <label class="f" style="margin-top:14px">How much safety margin<select id="tuneMs"><option value="1.6">Cautious (Ms 1.6)</option><option value="2" selected>Standard (Ms 2.0)</option><option value="1000">None (only rule out cycling)</option></select></label>
       <label class="chk"><input type="checkbox" id="cmpD" checked> Also find the best settings without D</label>
       <div class="rowbtns"><button id="tuneSel" class="go">Tune this pool</button><button id="tuneAll">Tune all three pools</button></div>
@@ -312,12 +312,19 @@ function simc(p,loop){const m=linModel(p,loop),L=m.lags.slice().sort((a,b)=>b-a)
   const tc=th,kc=1/(m.k*(tc+th)),ti=Math.min(t1,4*(tc+th)),f=1+t2/ti;
   return {xp:100/(kc*f),tn:ti*f/60,tv:t2/f/60,theta:th/60}}
 // ---------- automated tuner ----------
-// a fixed, busy day of bathers for each pool (count by hour, 0:00-23:00), as a fraction of a "peak" that scales with pool size
-const DAY=[0,0,0,0,0,0,.15,.35,.25,.2,.3,.45,.6,.5,.4,.55,.9,1,.8,.6,.45,.2,0,0];
-const PEAK={spa:8,leisure:45,lap:90};
-function bathersAt(id,min){const h=Math.floor(min/60)%24,b=Math.round(DAY[h]*PEAK[id]);
-  // stress: a sudden rush (peak +50%) for 20 minutes mid-afternoon
-  return (min%1440>=15*60&&min%1440<15*60+20)?Math.round(PEAK[id]*1.5):b}
+// Bathers in the water by clock hour (0:00-23:00): the mean of the staff head counts for November 2026, every day of the week.
+// Leisure = Leisure Recreation + Leisure GOswim + Toddler (one body of water). 25 m = Recreation + Laps + GOswim + Aqua + Bookings.
+// Rebuild with tools/test-data.js. Fractions are fine: demand is bathers x g/h, so 1.5 bathers is 1.5 x the demand.
+const BATHERS={
+  spa:    [0,0,0,0,0,0,0.9,0.6,1.1,1.2,1.6,1.7,1.8,1.3,1.6,1.9,2.1,1.5,1.1,1.7,0.8,0,0,0],
+  leisure:[0,0,0,0,0,0,0,0,3.4,14.7,17.1,12.8,6,4.1,4,4.5,8.3,8.4,2.6,0.6,0.4,0,0,0],
+  lap:    [0,0,0,0,0,0,9.9,8.3,22.6,29.4,24.2,16,12.1,12.8,17.6,7.9,18.9,21.2,12.9,7.5,5.3,0,0,0]};
+// the tuner's test day is a busy one: 30% above the November average (about one day in six was busier than that)
+const BUSY=1.3;
+const PEAK={};for(const k in BATHERS)PEAK[k]=Math.max(...BATHERS[k])*BUSY;
+function bathersAt(id,min){const h=Math.floor(min/60)%24;
+  // stress: a sudden rush (the day's peak +50%) for 20 minutes mid-afternoon
+  return (min%1440>=15*60&&min%1440<15*60+20)?PEAK[id]*1.5:BATHERS[id][h]*BUSY}
 const VARIANTS=[
   {name:'As modelled',f:p=>p},
   {name:'Slower and stronger',f:p=>({...p,td:p.td*1.5,dis:p.dis*1.5,mix:p.mix*1.5,cap:p.cap*1.3,co2:p.co2*1.3})},
