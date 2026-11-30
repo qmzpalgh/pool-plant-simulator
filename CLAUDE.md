@@ -23,6 +23,8 @@ Live page: https://claude.ai/artifact/FtAhKbUBxrSVUE6jzCURwa
 |---|---|
 | `index.html` | The whole app in one file. `<script id="core">` holds the model and tuner. The second script holds the UI. |
 | `tools/tune.js` | Command-line tuner. Runs the same core and defaults as the page. `node tools/tune.js [spa leisure lap] [--no-d-compare]` |
+| `tools/test-data.js` | Cleans and summarises the water-test and bather-count exports in `Pool Test Data/` and `Bather Data/` (wrong-pool rows moved by plant-room temperature, robust statistics, probe-fault list). Leisure bathers = Leisure Recreation + Leisure GOswim + Toddler. The exports contain staff names: never print them. `node tools/test-data.js [--rows]` |
+| `tools/year-ab.js` | Year-long A/B cost comparison, current settings vs tuned, using common random numbers. `node tools/year-ab.js leisure [--years n] [--variant 1-4] [--k1 n] [--cl-price $/kg] [--co2-price $/kg]` |
 
 To run the page, open `index.html` in a browser. There's no build step and no dependencies. The only external request is the Atkinson Hyperlegible Next font from Google Fonts.
 
@@ -45,6 +47,8 @@ To run the page, open `index.html` in a browser. There's no build step and no de
 - 26 Nov 2026: spa set point raised from 4.0 to 4.2, to lift the troughs off the 3.0 alarm line.
 - 29 Nov 2026: leisure Xp changed from 1.5 to 3.0. Before the change it cycled from about 1.7 to 4.6, peaking at 6.1. The first peak after the change was about 4.0.
 - 29 Nov 2026: 25 m pool checked and found steady at about 2.3–2.5. No change made.
+- Nov 2026 (fixed by 30 Nov): **spa only.** An overnight backwash took the balance tank below its low-level alarm, which shut the spa plant down. Chlorine fell to 0.00 (21 Nov, 8:25 am), then overshot to 12.7 mg/L after the restart, because the feeder runs hard on a near-zero reading through about 15 min of dead time. The service contractor, Roejen, fixed the overnight shutdowns.
+- Nov 2026, **cause unknown:** morning probe dropouts in the leisure pool (23 Nov) and 25 m pool (21 and 28 Nov). The probe read 0.07–0.77 while DPD read 3.9–6.6 and climbing, and the leisure pool reached pH 8.23. Most likely sample flow to the probe stopped while the circulation and feeder kept running: two of the three had plant-room temperature 1–3 °C low, and on 16 Nov the 25 m probe stuck until its sample filter was cleaned. `tools/test-data.js` flags these as probe faults.
 
 ## The model, in brief
 
@@ -70,27 +74,30 @@ To run the page, open `index.html` in a browser. There's no build step and no de
 - **Score:** as before, but time past an alarm line is counted across a ±5%-of-SP band (±0.02 for pH) rather than all-or-nothing, so the score is smooth in the gains. Probe drift is zeroed while scoring, because no gains can fix an error the probe can't see.
 - **Speed:** `tools/tune.js` uses `vm.runInThisContext`, which is about 15× faster than the old sandbox. All three pools take about 25 s in Node and about 20 s in the browser (previously about 5 minutes).
 
-**Test day and plant versions (unchanged):** 24 hours after a 4-hour warm-up. Bathers follow the daily profile scaled to each pool's peak (spa 8, leisure 45, 25 m 90), plus a 3 pm rush at 1.5× peak for 20 minutes. Versions: as modelled; slower (×1.5) and stronger (×1.3); weaker (×0.7) and busier (×1.3); noisy probes. Two seeds each. The overall score is ½(mean + worst).
+**Test day and plant versions:** 24 hours after a 4-hour warm-up. Since 30 Nov 2026, bathers follow `BATHERS`, each pool's mean head count by hour for November 2026 (from the staff bather-load forms, via `tools/test-data.js`), times `BUSY` = 1.3, plus a 3 pm rush at 1.5× the day's peak for 20 minutes. Before that it was a made-up profile with peaks of spa 8, leisure 45 and 25 m 90, about 4–5× the real bather-hours (leisure about 78 bather-hours a day, 25 m 194, spa 17). Per-bather demand (`gb`) has not been recalibrated: it needs chemical invoices or SD card dosing logs. Versions: as modelled; slower (×1.5) and stronger (×1.3); weaker (×0.7) and busier (×1.3); noisy probes. Two seeds each. The overall score is ½(mean + worst).
 
 **Why the old tuner was replaced**
 - It had no robustness check. Its spa chlorine result (Xp 10, Tn 42, Tv 22) is linearly unstable (gain margin 0.7). It only scored well as a limit cycle swinging about 2.5–6.4 mg/L, and on the unseen plant its score went from 0.54 to 1.36. Leisure and 25 m had Ms 3.2 and 3.8.
 - The score was jagged: the all-or-nothing alarm count gave two basins, a lucky spike inside the cycling region and a real smooth optimum. The coordinate pattern search found the spike.
 - **The current P-only settings cycle in the model** (gain margin: spa 0.59, leisure 0.47, 25 m 0.71). P-only ultimate Xp is about 10 (spa), 6.3 (leisure) and 4.2 (25 m). This matches the real history: raising Xp reduced the swings.
 
-**Results, 30 Nov 2026, Standard (Ms ≤ 2.0); model only, not tried on the real plant (Tn and Tv in minutes):**
+**Results, 30 Nov 2026, real November bather counts, Standard (Ms ≤ 2.0); model only, not tried on the real plant (Tn and Tv in minutes):**
 
-| | Xp | Tn | Tv | Score (old tuned → new) | Unseen days | Ms / gain margin |
+| | Xp | Tn | Tv | Score (now → tuned) | Unseen days | Ms / gain margin |
 |---|---|---|---|---|---|---|
-| Spa pH | 0.25 | 89 | off | 0.148 → 0.155 | 0.157 | 1.95 / 2.6 |
-| Spa Cl | 23.7 | 33 | 15.0 | 0.54 (cycles) → 0.74 | 0.84 (old 1.36) | 1.98 / 2.1 |
-| Leisure pH | 0.063 | 271 | 1.7 | 0.278 → 0.196 | 0.215 | 1.99 / 5.1 |
-| Leisure Cl | 12.7 | 60 | 24.9 | 0.094 → 0.107 | 0.108 | 1.99 / 2.2 |
-| 25 m pH | 0.020 | 341 | off | 0.167 → 0.151 | 0.155 | 2.00 / 8.4 |
-| 25 m Cl | 11.1 | 153 | 13.9 | 0.074 → 0.060 | 0.061 | 1.98 / 3.7 |
+| Spa pH | 0.25 | 89 | off | 1.59 → 0.129 | 0.130 | 1.95 / 2.6 |
+| Spa Cl | 23.7 | 44 | 15.0 | 5.65 (cycles) → 0.049 | 0.047 | 1.98 / 2.1 |
+| Leisure pH | 0.094 | 202 | off | 1.83 → 0.155 | 0.165 | 1.97 / 5.0 |
+| Leisure Cl | 12.1 | 108 | 18.1 | 0.854 (cycles) → 0.072 | 0.071 | 1.98 / 2.3 |
+| 25 m pH | 0.028 | 153 | off | 1.90 → 0.120 | 0.126 | 1.97 / 10.2 |
+| 25 m Cl | 11.1 | 193 | 11.0 | 0.085 (cycles) → 0.039 | 0.038 | 1.99 / 3.5 |
 
-- D matters on every chlorine loop. The best settings without D score 3.03 / 0.257 / 0.095. D is about zero on pH.
-- With "None" (rule out cycling only), spa Cl reaches about 0.48, but with Ms 3.7. The spa's remaining dips below 3.0 come from dead time (about 15 min effective) against a 1.2 mg/L margin to the alarm. No PID setting removes them. Set point, alarm or feeder location are the levers.
-- 25 m pH wants Xp 0.02, the Kp bound, because the CO₂ is weak for 660 m³. Check the Dulcomarin's minimum pH Xp.
+The "now" pH scores assume the app's default pH settings (P, Xp 0.5), not values read off the controllers.
+
+- D matters on every chlorine loop, most of all leisure. The best settings without D score 0.080 / 0.477 / 0.050. D is about zero on pH.
+- The old spa finding (dips below 3.0 from dead time that no PID setting removes) was made with the old, 4–5× too high bather load. It hasn't been re-checked: the spa now scores far better, but the real spa still had 9% of tests below 3.0 (two were feeder or supply run-outs).
+- 25 m pH no longer sits at the Kp bound (Xp 0.028 against the 0.02 bound).
+- Leisure year A/B (`tools/year-ab.js`, placeholder prices $5/kg granules, $3/kg CO₂): retuning alone saves about $150 a year (−$120 to +$400 across plant versions). Retuned at set point 2.3, the pool has no more hours below 1.0 than today in every version and saves about $220 (−$40 to +$530). The model's leisure pool still runs about 0.5 mg/L lower than the real one (median 2.6 against 3.1 by DPD). The "Longer delays" version matches the real median best.
 - Volume scaling of Xp still isn't supported (tuned leisure/25 m ratio about 1.1, against 8.7 by volume).
 - Check the Dulcomarin's units for Tn and Tv (these assume minutes), and its D filter. The model's D filter is a guess, and the D benefit depends on it.
 
