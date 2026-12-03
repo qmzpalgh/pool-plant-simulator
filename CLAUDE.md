@@ -35,7 +35,7 @@ To run the page, open `index.html` in a browser. There's no build step and no de
 | Volume | 12 m³ | 76 m³ | 660 m³ |
 | Chlorine feeder | ProCal | ProCal, full size (not Mini) | ProCal, same size as the leisure unit |
 | CO₂ flow when solenoid open | 8 L/min | 10 L/min | 10 L/min |
-| Chlorine control | P, set point 4.2, Xp 6 | P, set point 2.5, Xp 3 | P, set point and Xp not checked (2.5 and 3 assumed) |
+| Chlorine control | P, set point 4.2, Xp 6 | P, set point 2.5, Xp 3 | P, set point 2.5, **Xp 1.0** (read from the logs) |
 | Alarm lines (read off trend screens) | 3.0 and 7.1 | about 1.0 and 5.4 | 0.9 and 5.9 |
 
 **Relay module, spa (DXMaP):** P2 is PWM acid (the CO₂ solenoid) and P3 is PWM disinfectant (the ProCal). Both use a 60 s cycle with a 5 s minimum ON time. P1 is the system alarm and P4 is UV enable.
@@ -49,6 +49,27 @@ To run the page, open `index.html` in a browser. There's no build step and no de
 - 29 Nov 2026: 25 m pool checked and found steady at about 2.3–2.5. No change made.
 - Nov 2026 (fixed by 30 Nov): **spa only.** An overnight backwash took the balance tank below its low-level alarm, which shut the spa plant down. Chlorine fell to 0.00 (21 Nov, 8:25 am), then overshot to 12.7 mg/L after the restart, because the feeder runs hard on a near-zero reading through about 15 min of dead time. The service contractor, Roejen, fixed the overnight shutdowns.
 - Nov 2026, **cause unknown:** morning probe dropouts in the leisure pool (23 Nov) and 25 m pool (21 and 28 Nov). The probe read 0.07–0.77 while DPD read 3.9–6.6 and climbing, and the leisure pool reached pH 8.23. Most likely sample flow to the probe stopped while the circulation and feeder kept running: two of the three had plant-room temperature 1–3 °C low, and on 16 Nov the 25 m probe stuck until its sample filter was cleaned. `tools/test-data.js` flags these as probe faults.
+
+## Controller logs (Nov 2026) and what they changed
+
+`Controller Data/November/{1,2,3}/YYMMDDn.txt` (1 = 25 m, 2 = leisure, 3 = spa; git-ignored) hold pH, free Cl, temperature and the controller's output % every 5 minutes. The output is the exact P-controller output, so the settings in force each day can be read back by regression of output on reading. `tools/controller-data.js` loads them (and the bather counts as a function of time). Probe readings of 0.00 and 10.0 are probe faults or range limits; temperature has -3275/3276 sensor-fault values.
+
+**Settings recovered from the logs** (all P-only):
+- Spa Cl: Xp 2.0 (1-3 Nov), 3.8 (5-22 Nov), 6 (from 23 Nov); set point 4.0, then 4.2 from 27 Nov. Leisure Cl: Xp 1.5, then 3.0 from 29 Nov; set point 2.5. 25 m Cl: **Xp 1.0**, set point 2.5 all month (it was assumed to be 3).
+- pH, all month: spa set point 7.55, Xp 0.5; leisure 7.5, Xp 0.5; 25 m 7.5, Xp 0.25. (The model had assumed 7.4.) The 25 m acid output sits near 31% all night, which is the P-control offset.
+- Real temperatures: spa 37, leisure 33, 25 m 30 (the model had 38, 30, 28).
+- Every chlorine loop cycles on the real plant, with about 1.3-1.8 h between peaks. This matches the tuner's finding that the old P-only settings are past the stability limit.
+
+**Plant fitted to the logs** (`tools/calibrate.js`: real settings run in the simulator at night, matching mean level, swing, cycle rate and mean output; `tools/calibrate-day.js` for gb; `tools/calibrate-ph.js` for pH). Spa and leisure matched closely; the 25 m pool doesn't cycle at night, so its lags are only loosely pinned.
+- Spa: feeder 1.43 kg/h, dead time 10 min, dissolution 5, mixing 1, background demand 0.75 mg/L/h plus 32%/h with level, gb 14.
+- Leisure: feeder 3.38 kg/h, dead time 5.6 min, dissolution 7.6, mixing 9.5, z0 0.31, 20%/h, gb 5.
+- 25 m: feeder 10.7 kg/h, dead time 10.5 min, dissolution 11, mixing 28, z0 0.12, 4.6%/h, gb 5.
+- Compared with before: lags are much shorter (mixing was 15 and 30 min), and the demand sits more in the level-dependent term.
+- pH: CO2 absorbed 10 / 15 / 40% and CO2 loss to air 0.1 / 0.05 / 0.05 per hour. These two are traded off against each other, so only the product behaviour is pinned (mean pH and acid output match). Alkalinity was left at 100.
+- Not fitted from the logs: probe drift, noise, the HOCl compensation. An all-day replay fit (`tools/identify.js`, `identify-night.js`) was tried and abandoned; it ran the lags to their bounds.
+- **Weekly super-chlorination** (liquid chlorine added directly to each pool, probes closed, per the owner) isn't modelled and isn't yet masked out of the fits. The fits use medians over nights, so a few contaminated nights shouldn't matter, but the day and time of each one would let them be dropped. Not found in the logs by signature.
+
+**Tuner results after recalibration** (Standard, model only): spa Cl Xp 36.5, Tn 27, Tv 12.7; leisure Cl Xp 11.9, Tn 61, Tv 10.6; 25 m Cl Xp 13.6, Tn 215, Tv 0.5; the current settings cycle in all three. The 30 Nov table below is from the old plant numbers and is superseded. Check with `node tools/tune.js`.
 
 ## The model, in brief
 
