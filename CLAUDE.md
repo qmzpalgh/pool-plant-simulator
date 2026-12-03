@@ -63,11 +63,11 @@ To run the page, open `index.html` in a browser. There's no build step and no de
 **Plant fitted to the logs** (`tools/calibrate.js`: real settings run in the simulator at night, matching mean level, swing, cycle rate and mean output; `tools/calibrate-day.js` for gb; `tools/calibrate-ph.js` for pH). Spa and leisure matched closely; the 25 m pool doesn't cycle at night, so its lags are only loosely pinned.
 - Spa: feeder 1.43 kg/h, dead time 10 min, dissolution 5, mixing 1, background demand 0.75 mg/L/h plus 32%/h with level, gb 14.
 - Leisure: feeder 3.38 kg/h, dead time 5.6 min, dissolution 7.6, mixing 9.5, z0 0.31, 20%/h, gb 5.
-- 25 m: feeder 10.7 kg/h, dead time 10.5 min, dissolution 11, mixing 28, z0 0.12, 4.6%/h, gb 5.
+- 25 m: feeder 20.8 kg/h, dead time 4.1 min, dissolution 4.2, mixing 10.5, probe 0.7, z0 0.28, 12.9%/h, gb 1.5 (weakly pinned: it barely cycles at night, and bathers are a small share of its demand).
 - Compared with before: lags are much shorter (mixing was 15 and 30 min), and the demand sits more in the level-dependent term.
 - pH: CO2 absorbed 10 / 15 / 40% and CO2 loss to air 0.1 / 0.05 / 0.05 per hour. These two are traded off against each other, so only the product behaviour is pinned (mean pH and acid output match). Alkalinity was left at 100.
 - Not fitted from the logs: probe drift, noise, the HOCl compensation. An all-day replay fit (`tools/identify.js`, `identify-night.js`) was tried and abandoned; it ran the lags to their bounds.
-- **Weekly super-chlorination** (liquid chlorine added directly to each pool, probes closed, per the owner) isn't modelled and isn't yet masked out of the fits. The fits use medians over nights, so a few contaminated nights shouldn't matter, but the day and time of each one would let them be dropped. Not found in the logs by signature.
+- **Weekly super-chlorination** (liquid chlorine added directly, probes closed) is done on Friday nights, but not every week. In November the logs show it on the 25 m pool on 13, 20 and 27 Nov (output 0% while the reading falls from 2.4 to 0.6 overnight, so dosing is locked out), on the leisure pool on 20 and 27 Nov (level swings 2.3 to 4.9 with no controller dosing) and on the spa on 20 Nov (probe reads 0 at 100% output). All fits skip Friday nights. This also explains the 25 m morning dropouts on 21 and 28 Nov, the mornings after a Friday. It isn't modelled.
 
 **Tuner results after recalibration** (Standard, model only): spa Cl Xp 36.5, Tn 27, Tv 12.7; leisure Cl Xp 11.9, Tn 61, Tv 10.6; 25 m Cl Xp 13.6, Tn 215, Tv 0.5; the current settings cycle in all three. The 30 Nov table below is from the old plant numbers and is superseded. Check with `node tools/tune.js`.
 

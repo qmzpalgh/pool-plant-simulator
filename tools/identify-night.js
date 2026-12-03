@@ -3,7 +3,7 @@
 // Usage: node tools/identify-night.js [spa leisure lap]
 const I=require('./identify'),{simulate,nelder,DEF,D,B,ok}=I;
 const huber=(e,d)=>Math.abs(e)<d?0.5*e*e:d*(Math.abs(e)-0.5*d);
-function nightSegs(rows){const seg=[];for(let i=0;i<rows.length-130;i++){const t=rows[i].t;if(t.getHours()!==20||t.getMinutes()>4)continue;
+function nightSegs(rows){const seg=[];for(let i=0;i<rows.length-130;i++){const t=rows[i].t;if(t.getHours()!==20||t.getMinutes()>4||t.getDay()===5)continue;
   const a=i,b=i+120;let good=true;for(let j=a;j<=b;j++)if(!ok(rows[j])){good=false;break}if(good)seg.push([a,b])}return seg}
 function nloss(p,rows,seg){let s=0,n=0;for(const [a,b] of seg){const pr=simulate(p,rows,()=>0,a,b,36);for(let j=0;j<pr.length;j++){s+=huber(pr[j]-rows[a+36+j].cl,.3);n++}}return s/n}
 module.exports={nightSegs,nloss};

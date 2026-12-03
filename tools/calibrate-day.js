@@ -8,7 +8,7 @@ const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
 const ctx=vm.createContext({Math});vm.runInContext(core+'\nthis.step=step;this.newState=newState;this.bathersAt=bathersAt;',ctx);
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length,KEY={spa:'spa',leisure:'leisure',lap:'lap'};
 function logged(id){const w=C.WIN[id],r=D[id],days={};
-  for(const x of r){if(x.t<w.from||x.t>w.to||x.cl==null||x.cl<.1||x.cl>9.9||x.ucl==null)continue;const h=x.t.getHours();if(h<9||h>=19)continue;(days[x.t.getDate()]??=[]).push(x)}
+  for(const x of r){if(x.t<w.from||x.t>w.to||x.t.getDay()===5||x.cl==null||x.cl<.1||x.cl>9.9||x.ucl==null)continue;const h=x.t.getHours();if(h<9||h>=19)continue;(days[x.t.getDate()]??=[]).push(x)}
   const us=Object.values(days).filter(a=>a.length>100).map(a=>({u:mean(a.map(x=>x.ucl)),c:mean(a.map(x=>x.cl))}));
   us.sort((a,b)=>a.u-b.u);return {n:us.length,u:us[Math.floor(us.length/2)].u,c:mean(us.map(x=>x.c))}}
 function sim(id,p){const us=[],cs=[];for(const sd of [11,29,47]){const s=ctx.newState(p,sd);
