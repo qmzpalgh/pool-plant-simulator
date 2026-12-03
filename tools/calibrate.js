@@ -16,7 +16,7 @@ const mean=a=>a.reduce((x,y)=>x+y,0)/a.length,sd=a=>{const m=mean(a);return Math
 function stats(cl,u,prom){let pk=0;for(let i=4;i<cl.length-4;i++){let m=true,lo=cl[i];for(let j=-4;j<=4;j++){if(cl[i+j]>cl[i])m=false;lo=Math.min(lo,cl[i+j])}if(m&&cl[i]-lo>prom)pk++}
   return {m:mean(cl),s:sd(cl),u:mean(u),pk:pk/(cl.length*5/60)}}
 function logNights(id){const r=D[id],w=WIN[id],out=[];
-  for(let i=0;i<r.length-130;i++){const t=r[i].t;if(t.getHours()!==21||t.getMinutes()>4||t<w.from||t>w.to)continue;
+  for(let i=0;i<r.length-130;i++){const t=r[i].t;if(t.getHours()!==21||t.getMinutes()>4||t<w.from||t>w.to||t.getDay()===5)continue; // Friday nights are super-chlorination nights
     const seg=r.slice(i,i+108);// 9 h
     if(seg.some(x=>x.cl==null||x.cl<0.1||x.cl>9.9||x.ucl==null))continue;out.push(stats(seg.map(x=>x.cl),seg.map(x=>x.ucl),0.3*w.set.sp/2.5))}
   return out}

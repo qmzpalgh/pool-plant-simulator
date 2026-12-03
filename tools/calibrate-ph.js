@@ -6,7 +6,7 @@ const D=load(),html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8
 const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
 const ctx=vm.createContext({Math});vm.runInContext(core+'\nthis.step=step;this.newState=newState;',ctx);
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
-function logged(id){const w=C.WIN[id],o=[];for(let i=0;i<D[id].length-110;i++){const t=D[id][i].t;if(t.getHours()!==21||t.getMinutes()>4||t<w.from||t>w.to)continue;
+function logged(id){const w=C.WIN[id],o=[];for(let i=0;i<D[id].length-110;i++){const t=D[id][i].t;if(t.getHours()!==21||t.getMinutes()>4||t<w.from||t>w.to||t.getDay()===5)continue; // Friday = super-chlorination night
   const s=D[id].slice(i,i+108);if(s.some(x=>x.ph==null||x.ph<6.5||x.uph==null))continue;o.push({m:mean(s.map(x=>x.ph)),u:mean(s.map(x=>-x.uph))})}
   o.sort((a,b)=>a.u-b.u);return {n:o.length,m:o[o.length>>1].m,u:o[o.length>>1].u}}
 function sim(id,p){const m=[],u=[];for(const sd of [11,29]){const s=ctx.newState(p,sd);for(let i=0;i<10*3600/5;i++)ctx.step(s,p);
