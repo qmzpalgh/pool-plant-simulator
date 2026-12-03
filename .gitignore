@@ -6,3 +6,6 @@ Thumbs.db
 # staff exports: contain staff names, keep out of git
 Bather Data/
 Pool Test Data/
+
+# controller exports
+Controller Data/
