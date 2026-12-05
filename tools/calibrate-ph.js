@@ -11,7 +11,7 @@ function logged(id){const w=C.WIN[id],o=[];for(let i=0;i<D[id].length-110;i++){c
   o.sort((a,b)=>a.u-b.u);return {n:o.length,m:o[o.length>>1].m,u:o[o.length>>1].u}}
 function sim(id,p){const m=[],u=[];for(const sd of [11,29]){const s=ctx.newState(p,sd);for(let i=0;i<10*3600/5;i++)ctx.step(s,p);
   for(let i=0;i<9*3600/5;i++){ctx.step(s,p);if(i%60===0){m.push(s.phProbe);u.push(s.u2)}}}return {m:mean(m),u:mean(u)}}
-for(const id of process.argv.slice(2).length?process.argv.slice(2):['spa','leisure','lap']){const t=logged(id),b={...C.DEF[id],...C.WIN[id].set,mode:'p',cldrift:0,phdrift:0};
+for(const id of process.argv.slice(2).filter(a=>!a.startsWith('--')).length?process.argv.slice(2).filter(a=>!a.startsWith('--')):['spa','leisure','lap']){const t=logged(id),b={...C.DEF[id],...C.WIN[id].set,mode:'p',comp:C.COMP,cldrift:0,phdrift:0};
   console.log(`\n== ${id}: ${t.n} nights, logged pH ${t.m.toFixed(2)}, acid output ${t.u.toFixed(1)}% (set point ${b.phsp}, Xp ${b.phxp})`);const r0=sim(id,b);console.log(`   model now: pH ${r0.m.toFixed(2)}, acid ${r0.u.toFixed(1)}%`);
   let best=null;for(const abs of [3,6,10,15,25,40,70,120,200])for(const kout of [.05,.1,.2,.4,.8,1.6,3]){const r=sim(id,{...b,abs,kout}),c=((r.m-t.m)/0.03)**2+((r.u-t.u)/(0.2*t.u+1))**2;if(!best||c<best.c)best={c,abs,kout,r}}
   console.log(`   best abs ${best.abs}, kout ${best.kout}: pH ${best.r.m.toFixed(2)}, acid ${best.r.u.toFixed(1)}% (cost ${best.c.toFixed(2)})`)}
