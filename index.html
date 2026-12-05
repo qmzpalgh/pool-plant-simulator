@@ -190,7 +190,7 @@ label.f input,label.f select{display:block;width:100%;min-height:44px;margin-top
       <p><b>Demand.</b> A steady background demand, plus decay proportional to chlorine level, plus each bather's demand in grams per hour divided by pool volume. 1 g of chlorine in 1 m³ is 1 mg/L.</p>
       <p><b>pH.</b> pH = pK1 + log(bicarbonate ÷ dissolved CO₂). Total alkalinity sets the bicarbonate. CO₂ gas lowers pH without changing alkalinity, and aeration strips CO₂ out, which pushes pH up. Hypochlorite arriving is a base, and chlorine used up releases acid. Active HOCl = free chlorine ÷ (1 + 10^(pH − pKa)).</p>
       <p><b>Probes.</b> The chlorine probe responds to HOCl and slowly loses sensitivity, so it reads low over time. The pH probe drifts. With pH compensation on, the chlorine reading is corrected using the measured pH, so a pH probe error becomes a chlorine error. Turn on Actual water to see the real water next to what the probes report.</p>
-      <p><b>Defaults.</b> Set points and Xp for the spa (4.2 and 6) and leisure pool (2.5 and 3) are your current settings. The 25 m pool's 2.5 and 3 are assumed. Volumes (12, 76 and 660 m³) and CO₂ flows (8 and 10 L/min) are your figures. Feeder rates, lags and background demand are tuned so the old trends roughly match. Bather demand is about 4 g of chlorine per bather-hour in pools and about 9 g in a hot spa, and calcium hypochlorite is taken as 65% available chlorine. Probe drift rates and alkalinity are assumptions. Feeder, lags and demand are fitted to the November 2026 controller logs, with pH compensation off (as it was on the real plant).</p>
+      <p><b>Defaults.</b> Set points and Xp for the spa (4.2 and 6), leisure pool (2.5 and 3) and 25 m pool (2.5 and 1) are read from the controller logs. Volumes (12, 76 and 660 m³) and CO₂ flows (8 and 10 L/min) are your figures. Calcium hypochlorite is taken as 65% available chlorine. Probe drift rates and alkalinity are assumptions. Feeder strength, lags, demand, per-bather demand and CO₂/aeration parameters are fitted to all post-closure controller logs (September 2025 – December 2026), with pH compensation off (as it was on the real plant).</p>
       <p>Sources: <a href="https://par.nsf.gov/servlets/purl/10086463">chlorine used per bather (Journal of Water and Health)</a> and <a href="https://www.troublefreepool.com/threads/chlorine-consumption-per-bather.86509">a hot spa rule of thumb</a>.</p>
     </div>
   </details>
@@ -437,12 +437,11 @@ const stepUI=(s,p)=>{step(s,p);if(s.t%60===0){s.shown=Math.max(0,s.probe+p.noise
 const COMMON={mode:'p',basic:0,tn:120,tv:0,maxlim:0,manual:10,hyst:0.4,cycle:60,minOn:5,var:15,avail:65,ts:1,tp:2,noise:0.02,clcal:0,cldrift:0.5,phcal:0,phdrift:0.01,
   phsp:7.4,phxp:0.5,phtn:0,phtv:0,phcyc:60,phmin:5,abs:70,ta:100,comp:'off'};
 const DEF={
-  // Fitted to the Nov 2026 controller logs with tools/calibrate.js (night-time closed loop: level, swing, cycle rate, output).
-  // Set points, Xp and pH settings are read straight from the logged output %. The 25 m pool's lags are only loosely pinned
-  // (it doesn't cycle at night); gb is set by tools/calibrate-day.js.
-  spa:{...COMMON,sp:4.2,xp:6,vol:12,cap:1.95,td:8.8,dis:6.4,mix:1.2,tp:1.2,z0:0.81,k1:56.4,gb:18,temp:37,lo:3.0,hi:7.1,co2:8,kout:0.8,abs:70,phsp:7.55,phxp:0.5},
-  leisure:{...COMMON,sp:2.5,xp:3,vol:76,cap:4.34,td:6,dis:6.1,mix:7.7,tp:1.1,z0:0.44,k1:28.3,gb:6,temp:33,lo:1.0,hi:5.4,co2:10,kout:0.1,abs:40,phsp:7.5,phxp:0.5},
-  lap:{...COMMON,sp:2.5,xp:1,vol:660,cap:20.8,td:7.5,dis:4.1,mix:10.4,tp:0.7,z0:0.2,k1:17.6,gb:1,temp:30,lo:0.9,hi:5.9,co2:10,kout:0.05,abs:40,phsp:7.5,phxp:0.25}};
+  // Fitted to all post-closure controller logs (Sep 2025 - Dec 2026) with tools/calibrate.js (multi-regime night closed loop),
+  // tools/calibrate-ph.js (night pH) and tools/calibrate-day.js (daytime gb). Current set points, Xp and pH settings are from the logs.
+  spa:{...COMMON,sp:4.2,xp:6,vol:12,cap:1.72,td:6.7,dis:8.8,mix:1.7,tp:1.7,z0:0.09,k1:60.0,gb:19,temp:37,lo:3.0,hi:7.1,co2:8,kout:0.15,abs:25,phsp:7.55,phxp:0.5},
+  leisure:{...COMMON,sp:2.5,xp:3,vol:76,cap:3.20,td:7.4,dis:4.7,mix:5.9,tp:0.8,z0:0.32,k1:17.8,gb:4.8,temp:33,lo:1.0,hi:5.4,co2:10,kout:0.1,abs:35,phsp:7.5,phxp:0.5},
+  lap:{...COMMON,sp:2.5,xp:1,vol:660,cap:7.77,td:5.0,dis:8.6,mix:21.8,tp:1.5,z0:0.14,k1:7.4,gb:7.2,temp:30,lo:0.9,hi:5.9,co2:10,kout:0.02,abs:40,phsp:7.5,phxp:0.25}};
 const META={spa:{name:'Spa',step:2,max:12},leisure:{name:'Leisure pool',step:5,max:60},lap:{name:'25 m pool',step:10,max:250}};
 const IDS=['spa','leisure','lap'];
 const MODES={p:'P-control',pid:'PID control',  '2p':'Two-point',manual:'Manual'};
