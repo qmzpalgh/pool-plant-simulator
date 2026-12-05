@@ -53,7 +53,7 @@ const A=base;                                            // as set on the Dulcom
 const B={...tuned.final,k1:base.k1,z0:base.z0};          // tuned pH, then tuned chlorine
 const Bcl={...base,mode:'pid',xp:B.xp,tn:B.tn,tv:B.tv};  // chlorine tuned, pH left as it is
 const Bph={...base,phxp:B.phxp,phtn:B.phtn,phtv:B.phtv}; // pH tuned, chlorine left as it is
-const desc=p=>`Cl ${p.mode==='pid'?'PID':'P'} Xp ${p.xp.toPrecision(3)}${p.mode==='pid'?` Tn ${p.tn.toPrecision(3)} Tv ${p.tv.toPrecision(3)}`:''} | pH Xp ${p.phxp.toPrecision(3)}${p.phtn>0?` Tn ${p.phtn.toPrecision(3)}`:''}${p.phtv>0?` Tv ${p.phtv.toPrecision(3)}`:''}`;
+const desc=p=>`Cl ${p.mode==='pid'?'PID':'P'} Xp ${p.xp.toPrecision(3)}${p.mode==='pid'?` Tn ${Math.round(p.tn)}s Tv ${Math.round(p.tv)}s`:''} | pH Xp ${p.phxp.toPrecision(3)}${p.phtn>0?` Tn ${Math.round(p.phtn)}s`:''}${p.phtv>0?` Tv ${Math.round(p.phtv)}s`:''}`;
 const arms=[['A  now',A],['B  both tuned',B],['B1 Cl tuned only',Bcl],['B2 pH tuned only',Bph]];
 // Fairness checks, both on a calibration run (seed 999, not one of the reported years).
 // B3: A's P-only pH loop settles above its set point, and lower pH strips more CO2. So B3 is "both tuned, with the pH set

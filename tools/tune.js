@@ -9,7 +9,7 @@ vm.runInThisContext(core+'\n'+defs+'\nglobalThis.DEF=DEF;');const ctx=globalThis
 const args=process.argv.slice(2),cmp=!args.includes('--no-d-compare');
 const ids=args.filter(a=>!a.startsWith('--'));const pools=ids.length?ids:['spa','leisure','lap'];
 const f=x=>Number(x).toPrecision(3);
-const set=s=>`Xp ${f(s.xp)}  Tn ${s.tn>0?f(s.tn):'off'}  Tv ${s.tv>0?f(s.tv):'off'}`;
+const set=s=>`Xp ${f(s.xp)}  Tn ${s.tn>0?Math.round(s.tn)+'s':'off'}  Tv ${s.tv>0?Math.round(s.tv)+'s':'off'}`;
 const rob=r=>`Ms ${isFinite(r.Ms)?r.Ms.toFixed(2):'cycles'} (worst version ${isFinite(r.worstMs)?r.worstMs.toFixed(2):'cycles'}), gain margin ${f(r.gm)}, phase margin ${r.pm.toFixed(0)}°`;
 const line=(label,r)=>`    ${label.padEnd(9)} ${set(r.settings)}   score ${f(r.J)}  unseen days ${f(r.val)}\n              ${rob(r.rob)}   [${r.evals} days simulated, ${r.rejected} rejected as not robust]`;
 for(const id of pools){
