@@ -2,7 +2,7 @@
 // model's mean pH and mean acid output to the logged nights by fitting how much CO2 reaches the water (abs) and the CO2 loss
 // to air (kout). Usage: node tools/calibrate-ph.js [spa leisure lap]
 const C=require('./calibrate'),{load}=require('./controller-data'),fs=require('fs'),vm=require('vm'),path=require('path');
-const D=load(),html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+const D=load(null,f=>f.name.startsWith('2611')),html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
 const ctx=vm.createContext({Math});vm.runInContext(core+'\nthis.step=step;this.newState=newState;',ctx);
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;

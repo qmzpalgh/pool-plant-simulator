@@ -1,7 +1,8 @@
 // Sets the per-bather chlorine demand (gb) so that, with the real controller settings and the November average bather profile,
 // the model's daytime (9 am to 7 pm) mean output matches the logged daytime mean output. Bisection on gb.
 // Usage: node tools/calibrate-day.js [spa leisure lap]
-const C=require('./calibrate'),{D}=require('./controller-data')&&{D:require('./controller-data').load()};
+const NOV26=f=>f.name.startsWith('2611'); // the month the plant was fitted on
+const C=require('./calibrate'),{D}=require('./controller-data')&&{D:require('./controller-data').load(null,NOV26)};
 const fs=require('fs'),vm=require('vm'),path=require('path');
 const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
