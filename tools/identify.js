@@ -12,7 +12,7 @@ const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
 const ui=html.match(/const COMMON=[\s\S]*?const META/)[0].replace(/const META$/,'');
 const ctx=vm.createContext({});vm.runInContext(core+'\n'+ui+'\nthis.DEF=DEF;',ctx);
 const DEF=ctx.DEF;
-const D=load(),B=loadBathers();
+const D=load(null,f=>f.name.startsWith('2611')),B=loadBathers();
 const day0=new Date(2026,10,1);
 // ---- the chlorine path, same equations as step() in index.html, driven by recorded output instead of a controller ----
 const H=15; // identification step, s (the page uses 5 s; the shortest lag is 12 s, so 15 s is close and 3x quicker)

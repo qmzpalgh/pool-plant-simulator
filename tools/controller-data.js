@@ -9,16 +9,20 @@ const num=s=>{const v=parseFloat(s);return isFinite(v)?v:null};
 function parseLine(l){
   const m=l.match(/^(\d+)-(\w+)-(\d+)\s+(\d+):(\d+)/);if(!m)return null;
   const g=re=>{const x=l.match(re);return x?num(x[1]):null};
-  return {t:new Date(+m[3],MON[m[2]],+m[1],+m[4],+m[5]),ph:g(/pH:\s*([-\d.]+)/),cl:g(/Cl(?: free)?:\s*([-\d.]+)/),cc:g(/Cl comb\.:\s*([-\d.]+)/),
-    temp:g(/Temp:\s*([-\d.]+)/),uph:g(/Dosage pH:\s*([-\d.]+)/),ucl:g(/Dosage Cl(?: free)?:\s*([-\d.]+)/)}}
+  return {t:new Date(+m[3],MON[m[2]],+m[1],+m[4],+m[5]),ph:g(/pH:\s*([-\d.]+)/),orp:g(/ORP:\s*([-\d.]+)/),cl:g(/Cl(?: free)?:\s*([-\d.]+)/),cc:g(/Cl comb\.:\s*([-\d.]+)/),
+    temp:g(/Temp:\s*([-\d.]+)/),uph:g(/Dosage pH:\s*([-\d.]+)/),uorp:g(/Dosage ORP:\s*([-\d.]+)/),ucl:g(/Dosage Cl(?: free)?:\s*([-\d.]+)/)}}
+// Every pool log file under root, whatever the layout: <root>/<Month>/<1|2|3>/... (old) or <root>/<Year>/<MM>/<1|2|3>/... (new).
+// Returns [{pool:'lap'|'leisure'|'spa', file}] in name order.
+function listFiles(root){const out=[],walk=(dir,pool)=>{for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name);
+  if(e.isDirectory()){const n=/^[123]$/.test(e.name)?+e.name:pool;if(/^(Temp|CAL|Flash|Setup Macro)$/i.test(e.name))continue;walk(p,n)}
+  else if(pool&&/^\d{7}\.txt$/.test(e.name))out.push({pool:NAMES[pool],file:p,name:e.name})}};walk(root,0);return out}
 // the data folder is not in git, so from a worktree look upwards for it
 function find(){let d=path.join(__dirname,'..');for(let i=0;i<6;i++,d=path.join(d,'..'))if(fs.existsSync(path.join(d,'Controller Data')))return path.join(d,'Controller Data');throw new Error('Controller Data folder not found')}
-function load(root){
+function load(root,filter){
   root=root||find();const out={lap:[],leisure:[],spa:[]};
-  for(const mon of fs.readdirSync(root))for(const n of [1,2,3]){const dir=path.join(root,mon,String(n));if(!fs.existsSync(dir))continue;
-    for(const f of fs.readdirSync(dir).sort())for(const l of fs.readFileSync(path.join(dir,f),'latin1').split(/\r?\n/)){const r=parseLine(l);if(r)out[NAMES[n]].push(r)}}
+  for(const f of listFiles(root).filter(x=>!filter||filter(x)))for(const l of fs.readFileSync(f.file,'latin1').split(/\r?\n/)){const r=parseLine(l);if(r)out[f.pool].push(r)}
   for(const k in out)out[k].sort((a,b)=>a.t-b.t);return out}
-module.exports={load};
+module.exports={load,listFiles,parseLine,find};
 if(require.main===module){const d=load(process.argv[2]);for(const k in d){const r=d[k];console.log(k,r.length,'rows',r[0].t.toISOString(),'to',r.at(-1).t.toISOString())}}
 
 // ---- bather head counts (Bather Data/*.csv), as a function of time: pool -> (Date) -> bathers in the water ----

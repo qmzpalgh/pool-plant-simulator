@@ -8,7 +8,7 @@ const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
 const ui=html.match(/const COMMON=[\s\S]*?const META/)[0].replace(/const META$/,'');
 const ctx=vm.createContext({Math});vm.runInContext(core+'\n'+ui+'\nthis.DEF=DEF;this.step=step;this.newState=newState;',ctx);
-const {DEF,step,newState}=ctx,D=load();
+const {DEF,step,newState}=ctx,D=load(null,f=>f.name.startsWith('2611')); // November 2026 only
 // The chlorine probe's pH compensation has been OFF on all three pools (confirmed by the plant operator), so the reading follows pH.
 // --comp-on runs the same fit with it on, for comparison.
 const COMP=process.argv.includes('--comp-on')?'on':'off';
