@@ -40,17 +40,17 @@ function cleanU(id,seg,set){
   if(med(nonFault.map(z=>Math.abs(z.x.ucl-z.p)))>2.0)return null;
   return seg.map((x,j)=>isFault(x)?uPred[j]:x.ucl);
 }
-function logNights(id,w){const r=D[id],out=[];
-  for(let i=0;i<r.length-110;i++){const t=r[i].t;if(t.getHours()!==21||t.getMinutes()>4||t<w.from||t>w.to||t.getDay()===5)continue; // Friday = super-chlorination
-    const seg=r.slice(i,i+108);if(seg.length<108)continue;
-    const durH=(seg[107].t-seg[0].t)/3600e3;if(durH<8.5||durH>9.5)continue;
+function logNights(id,w){const r=D[id],out=[],hrs=id==='spa'?8:9,rows=hrs*12; // spa stops at 05:00 to skip the daily 05:30 ProCal acid wash
+  for(let i=0;i<r.length-rows-2;i++){const t=r[i].t;if(t.getHours()!==21||t.getMinutes()>4||t<w.from||t>w.to||t.getDay()===5)continue; // Friday = super-chlorination
+    const seg=r.slice(i,i+rows);if(seg.length<rows)continue;
+    const durH=(seg[rows-1].t-seg[0].t)/3600e3;if(durH<hrs-0.5||durH>hrs+0.5)continue;
     if(seg.some(x=>x.cl==null||x.cl<0.1||x.cl>9.9||x.ucl==null))continue;
     const u=cleanU(id,seg,w.set);if(!u)continue;
     out.push(stats(seg.map(x=>x.cl),u,0.3*w.set.sp/2.5))}
   return out}
-function simStats(p,seeds){const out=[];
+function simStats(p,seeds,hrs=9){const out=[];
   for(const s0 of seeds){const s=newState(p,s0);for(let i=0;i<8*3600/5;i++)step(s,p);
-    const cl=[],u=[];for(let i=0;i<9*3600/5;i++){step(s,p);if(i%60===0){cl.push(s.probe);u.push(s.u)}}out.push(stats(cl,u,0.3*p.sp/2.5))}
+    const cl=[],u=[];for(let i=0;i<hrs*3600/5;i++){step(s,p);if(i%60===0){cl.push(s.probe);u.push(s.u)}}out.push(stats(cl,u,0.3*p.sp/2.5))}
   return {m:mean(out.map(o=>o.m)),s:mean(out.map(o=>o.s)),u:mean(out.map(o=>o.u)),pk:mean(out.map(o=>o.pk))}}
 function targets(id){return REGIMES[id].map(w=>{const n=logNights(id,w);
   return {w,t:{n:n.length,m:med(n.map(x=>x.m)),s:med(n.map(x=>x.s)),u:med(n.map(x=>x.u)),pk:med(n.map(x=>x.pk))}}})}
@@ -67,19 +67,19 @@ module.exports={POST_CLOSURE,COMP,D,REGIMES,cleanU,logNights,targets,simStats,pl
 if(require.main===module){
   const list=process.argv.slice(2).filter(a=>!a.startsWith('--')).length?process.argv.slice(2).filter(a=>!a.startsWith('--')):['spa','leisure','lap'];
   for(const id of list){
-    const targs=targets(id),wSum=targs.reduce((a,x)=>a+Math.sqrt(x.t.n),0),totN=targs.reduce((a,x)=>a+x.t.n,0);
-    console.log(`\n== ${id}: ${totN} clean post-closure nights across ${targs.length} regime${targs.length>1?'s':''} (comp ${COMP})`);
+    const targs=targets(id),wSum=targs.reduce((a,x)=>a+Math.sqrt(x.t.n),0),totN=targs.reduce((a,x)=>a+x.t.n,0),hrs=id==='spa'?8:9;
+    console.log(`\n== ${id}: ${totN} clean post-closure nights (${hrs}h window) across ${targs.length} regime${targs.length>1?'s':''} (comp ${COMP})`);
     for(const {w,t} of targs){
-      const d0=simStats({...DEF[id],...w.set,mode:'p',comp:COMP,cldrift:0,phdrift:0},[11,29]);
+      const d0=simStats({...DEF[id],...w.set,mode:'p',comp:COMP,cldrift:0,phdrift:0},[11,29],hrs);
       console.log(`   ${w.name} (${t.n} n): logged mean ${t.m.toFixed(2)}, SD ${t.s.toFixed(2)}, out ${t.u.toFixed(1)}%, pk/h ${t.pk.toFixed(2)}  |  now: ${d0.m.toFixed(2)}, ${d0.s.toFixed(2)}, ${d0.u.toFixed(1)}%, ${d0.pk.toFixed(2)}`);
     }
-    const f=x=>{let c=0;for(const {w,t} of targs)c+=(Math.sqrt(t.n)/wSum)*objOne(t,simStats(plantFrom(id,x,w.set),[11,29]),w.set.sp);return c};
+    const f=x=>{let c=0;for(const {w,t} of targs)c+=(Math.sqrt(t.n)/wSum)*objOne(t,simStats(plantFrom(id,x,w.set),[11,29],hrs),w.set.sp);return c};
     let best=null;const b=DEF[id];
     const starts=[[b.cap,b.td,1,b.z0,b.k1],[id==='spa'?1.08:2.5,10,.8,.3,15],[id==='spa'?1.5:4.0,6,1.2,.15,25],[id==='spa'?0.8:1.5,14,.5,.5,8],[id==='lap'?3.0:b.cap*.5,8,1,.05,5]];
     for(const st of starts){const r=nm(f,st.map(Math.log),[.4,.4,.4,.6,.6],180);if(!best||r.f<best.f)best=r}
     const p=plantFrom(id,best.x,REGIMES[id][0].set);
     console.log(`   fit (cost ${best.f.toFixed(3)}): cap ${p.cap.toFixed(2)}, td ${p.td.toFixed(1)}, dis ${p.dis.toFixed(1)}, mix ${p.mix.toFixed(1)}, tp ${p.tp.toFixed(1)}, z0 ${p.z0.toFixed(2)}, k1 ${p.k1.toFixed(1)}`);
-    for(const {w,t} of targs){const s=simStats(plantFrom(id,best.x,w.set),[11,29,47]);
+    for(const {w,t} of targs){const s=simStats(plantFrom(id,best.x,w.set),[11,29,47],hrs);
       console.log(`   fitted ${w.name}: mean ${s.m.toFixed(2)} (${t.m.toFixed(2)}), SD ${s.s.toFixed(2)} (${t.s.toFixed(2)}), out ${s.u.toFixed(1)}% (${t.u.toFixed(1)}%), pk/h ${s.pk.toFixed(2)} (${t.pk.toFixed(2)})`)}
   }
 }
