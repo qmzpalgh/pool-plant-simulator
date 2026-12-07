@@ -38,7 +38,7 @@ function attendance(yearSeed){const r=ctx.mulberry32(yearSeed*7919+1),f=[],k=WEE
     f.push(season*dow*Math.exp(0.28*ctx.randnFrom(r)-0.28*0.28/2))}return f}
 
 function runYear(p,yearSeed){
-  const f=attendance(yearSeed),pt=REAL_PROBE?probeTrack(yearSeed):null,qP=REAL_PROBE?{...p,cldrift:0,phdrift:0}:p;
+  const f=attendance(yearSeed),pt=REAL_PROBE?probeTrack(yearSeed):null,qP=REAL_PROBE?{...p,cldrift:0,phdrift:0,dil:0}:{...p,dil:0};
   const s=ctx.newState(qP,yearSeed),DT=ctx.DT,perDay=86400/DT;
   for(let i=0;i<4*3600/DT;i++)ctx.step(s,qP);           // warm-up, not counted
   const kg0=s.dosed,co20=s.co2used;let n=0,sumC=0,sumPh=0,lo=0,hi=0,below2=0,below15=0,minC=99,phOut=0;const Cs=[],daily=[];

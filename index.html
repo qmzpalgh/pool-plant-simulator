@@ -204,8 +204,8 @@ label.f input,label.f select{display:block;width:100%;min-height:44px;margin-top
       <p><b>Demand.</b> A steady background demand, plus decay proportional to chlorine level, plus each bather's demand in grams per hour divided by pool volume (and on the spa, a fixed jets-on stripping loss whenever bathers are in). 1 g of chlorine in 1 m³ is 1 mg/L.</p>
       <p><b>pH.</b> pH = pK1 + log(bicarbonate ÷ dissolved CO₂). Total alkalinity sets the bicarbonate. CO₂ gas lowers pH without changing alkalinity, and aeration strips CO₂ out, which pushes pH up — jumping ~5× when the spa jets run (whenever bathers are in) and rising modestly with bather splashing in the pools. Hypochlorite arriving is a base, and chlorine used up releases acid. Active HOCl = free chlorine ÷ (1 + 10^(pH − pKa)).</p>
       <p><b>Probes.</b> The chlorine probe responds to HOCl and slowly loses sensitivity, so it reads low over time. The pH probe drifts. With pH compensation on, the chlorine reading is corrected using the measured pH, so a pH probe error becomes a chlorine error. Turn on Actual water to see the real water next to what the probes report.</p>
-      <p><b>Water balance.</b> Calcium hypochlorite granules add about 0.75 mg/L of calcium hardness (as CaCO₃) and 1.54 mg/L of TDS for every 1 mg/L of free chlorine dosed; bathers add a small dissolved-solids load, and evaporation replaces pure water with mains water. A short backwash dilutes chlorine, alkalinity, calcium and TDS towards the makeup water. Adding sodium bicarbonate (NaHCO₃) dissolves through the mixing lag to raise alkalinity (~10 mg/L per 1.68 kg/100 m³) and TDS while nudging pH slightly upward for CO₂ to trim back down. Langelier Saturation Index (LSI) is calculated live using the APHA standard formula (−0.3 to +0.3 is balanced).</p>
-      <p><b>Defaults.</b> Set points and Xp for the spa (4.0 and 6.5), leisure pool (2.5 and 3) and 25 m pool (2.5 and 1) are read from the controller logs. Volumes (12, 76 and 660 m³), CO₂ flows (8 and 10 L/min), and median water-balance figures (TA 70/64/110, calcium hardness 220/225/195 and TDS 710/800/850 mg/L from Oct–Dec 2026 water tests) are your plant figures; makeup water defaults to soft Melbourne mains (TA 20, Ca 20, TDS 70 mg/L, pH 7.2). Calcium hypochlorite is taken as 65% available chlorine. Probe drift rates are assumptions. Spa feeder rate is pinned to the weighed 18 g/min (1.08 kg/h); all other feeder, lag, demand, CO₂/aeration and jets/splashing parameters are fitted to post-closure controller logs (September 2025 – December 2026, skipping the spa's 05:30 daily acid wash), with pH compensation off (as on the real plant).</p>
+      <p><b>Water balance.</b> Calcium hypochlorite granules add about 0.75 mg/L of calcium hardness (as CaCO₃) and 1.54 mg/L of TDS per 1 mg/L of free chlorine dosed, plus ~0.66 mg/L of non-calcium salts (weekly liquid-chlorine super-chlorination, ProCal acid washes and misc chemicals) and ~5 g/bather-h of dissolved solids. Steady background fresh-water dilution (from routine backwashes, splash-out and autofill, inferred directly from your Oct–Dec 2026 calcium and TDS medians: 25%/day spa, 8.6%/day leisure, 4.6%/day 25 m) pulls Cl, TA, Ca and TDS smoothly toward soft mains makeup water (TA 20, Ca 20, TDS 70 mg/L, pH 7.2). You can also trigger an extra short backwash or add sodium bicarbonate (NaHCO₃, +10 mg/L TA and +16.8 mg/L TDS per 1.68 kg/100 m³) at any time. Langelier Saturation Index (LSI) is calculated live using the APHA standard formula (−0.3 to +0.3 is balanced).</p>
+      <p><b>Defaults.</b> Set points and Xp for the spa (4.0 and 6.5), leisure pool (2.5 and 3) and 25 m pool (2.5 and 1) are read from the controller logs. Volumes (12, 76 and 660 m³), CO₂ flows (8 and 10 L/min), and cleaned median water-balance figures (TA 70/64/110, calcium hardness 220/225/195 and TDS 745/800/890 mg/L from Oct–Dec 2026 water tests) are your plant figures; makeup water defaults to soft Melbourne mains (TA 20, Ca 20, TDS 70 mg/L, pH 7.2). Calcium hypochlorite is taken as 65% available chlorine. Probe drift rates are assumptions. Spa feeder rate is pinned to the weighed 18 g/min (1.08 kg/h); all other feeder, lag, demand, CO₂/aeration and jets/splashing parameters are fitted to post-closure controller logs (September 2025 – December 2026, skipping the spa's 05:30 daily acid wash), with pH compensation off (as on the real plant).</p>
       <p>Sources: <a href="https://par.nsf.gov/servlets/purl/10086463">chlorine used per bather (Journal of Water and Health)</a> and <a href="https://www.troublefreepool.com/threads/chlorine-consumption-per-bather.86509">a hot spa rule of thumb</a>.</p>
     </div>
   </details>
@@ -248,7 +248,7 @@ function newState(p,seed){
   const alk=p.ta/50,co2=alk/Math.pow(10,p.phsp-pK1(p.temp));
   return {rng:mulberry32(seed==null?(Math.random()*1e9|0):seed),clErr:(p.clcal||0)/100,phErr:p.phcal||0,t:0,C:p.sp,probe:p.sp,clI:0,clD:0,cllast:p.sp,clowed:0,on2p:false,
     feedQ:new Array(qn(p.td)).fill(0),fi:0,sampQ:new Array(qn(p.ts)).fill([p.sp,p.phsp]),si:0,d1:0,d2:0,mx:0,b:0,left:0,mult:1,cyc:0,u:0,dosed:0,
-    alk,co2,cmx:0,ca:p.ca??200,tds:p.tds??800,bmx:0,bwLeft:0,bwRate:0,bwVolRate:0,bwTimer:p.bwEvery>0?p.bwEvery*86400:0,bwCount:0,waterUsed:0,bicarbUsed:0,
+    alk,co2,cmx:0,ca:p.ca??200,tds:p.tds??800,bmx:0,bwLeft:0,bwRate:0,bwVolRate:0,bwCount:0,waterUsed:0,bicarbUsed:0,
     ph:p.phsp,phProbe:p.phsp,phI:0,phD:0,phlast:-p.phsp,phowed:0,left2:0,cyc2:0,u2:0,ud:0,u2d:0,co2used:0,shown:p.sp,hist:[]};
 }
 // resize a ring buffer (oldest item at index i) to length n, keeping what's already in it.
@@ -287,27 +287,24 @@ function step(s,p){
   const jet=s.b>0?1:0;
   const demand=(p.z0+(p.jetCl||0)*jet+p.k1/100*s.C+s.b*p.gb/p.vol)*(s.C/(s.C+0.1))/3600*DT;
   s.C=Math.max(0,s.C+clIn-demand);
-  // cal-hypo adds ~0.75 mg/L Ca hardness (as CaCO3) and 1/(avail%) mg/L TDS per mg/L FC arriving; bathers add ~2 g/h dissolved solids
+  // cal-hypo adds ~0.75 mg/L Ca (as CaCO3) and 1/(avail%) mg/L TDS per mg/L FC, plus ~0.66 mg/L non-Ca salts (weekly NaOCl/HCl) and 5 g/bather-h
   s.ca+=clIn*0.75;
-  s.tds+=clIn/(p.avail/100)+2*s.b/p.vol/3600*DT;
+  s.tds+=clIn*(1/(p.avail/100)+0.66)+5*s.b/p.vol/3600*DT;
   const baseIn=clIn/70.9,acidOut=demand/70.9;
   s.alk=Math.max(0.05,s.alk+baseIn-acidOut);s.co2=s.co2-baseIn+acidOut;
   // bicarb (NaHCO3) dissolving through the mixing lag: +1/84.01 mmol/L alk (+0.595 mg/L TA) and +1 mg/L TDS per mg/L NaHCO3
   if(s.bmx>0){const fb=s.bmx*DT/tm;s.bmx-=fb;const mgL=fb/p.vol;s.alk+=mgL/84.01;s.tds+=mgL}
-  // evaporation removes pure water and autofills with mains water, slowly concentrating dissolved minerals
-  if(p.evap>0){const ev=(p.evap/100)/86400*DT;s.alk+=ev*((p.srcTa??20)/50);s.ca+=ev*(p.srcCa??20);s.tds+=ev*(p.srcTds??70);s.waterUsed+=ev*p.vol}
-  // optional scheduled short backwash (bwEvery > 0 days)
-  if(p.bwEvery>0){if(s.bwTimer<=0)s.bwTimer=p.bwEvery*86400;s.bwTimer-=DT;if(s.bwTimer<=0){startBackwash(s,p);s.bwTimer+=p.bwEvery*86400}}
-  // active short backwash: replaces pool water with mains makeup water (dilutes Cl, TA, CO2, Ca, TDS)
-  if(s.bwLeft>0){
-    const d=Math.min(DT,s.bwLeft);s.bwLeft-=d;const r=Math.min(0.5,s.bwRate*d);
-    const sAlk=(p.srcTa??20)/50,sCo2=sAlk/Math.pow(10,(p.srcPh??7.2)-pK1(p.temp));
+  // steady background fresh-water dilution (dil %/day, inferred from real Ca/TDS) + any manual short backwash
+  let rDil=(p.dil>0)?(p.dil/100)/86400*DT:0,wAdd=rDil*p.vol;
+  if(s.bwLeft>0){const d=Math.min(DT,s.bwLeft);s.bwLeft-=d;rDil+=s.bwRate*d;wAdd+=s.bwVolRate*d}
+  if(rDil>0){
+    const r=Math.min(0.5,rDil),sAlk=(p.srcTa??20)/50,sCo2=sAlk/Math.pow(10,(p.srcPh??7.2)-pK1(p.temp));
     s.C=Math.max(0,s.C+r*(0-s.C));
     s.alk=Math.max(0.05,s.alk+r*(sAlk-s.alk));
     s.co2=Math.max(1e-4,s.co2+r*(sCo2-s.co2));
     s.ca=Math.max(0,s.ca+r*((p.srcCa??20)-s.ca));
     s.tds=Math.max(0,s.tds+r*((p.srcTds??70)-s.tds));
-    s.waterUsed+=s.bwVolRate*d;
+    s.waterUsed+=wAdd;
   }
   let co2mol=0;if(s.left2>0){const d=Math.min(DT,s.left2);s.left2-=d;co2mol=p.co2/60*d*p.abs/100/24.0;s.co2used+=p.co2/60*d}
   s.cmx+=co2mol;const fc=s.cmx*DT/tm;s.cmx-=fc;s.co2+=fc/p.vol;
@@ -487,14 +484,15 @@ const $=id=>document.getElementById(id);
 const WIN=480;
 const stepUI=(s,p)=>{step(s,p);if(s.t%60===0){s.shown=Math.max(0,s.probe+p.noise*randnFrom(s.rng));const ta=s.alk*50;s.hist.push({t:s.t/60,tc:s.C,tph:s.ph,c:s.shown,u:s.u,d:s.ud,d2:s.u2d,b:s.b,k:s.dosed,ph:s.phProbe,u2:s.u2,g:s.co2used,ta,ca:s.ca,tds:s.tds,lsi:lsi(s.ph,p.temp,s.ca,ta,s.tds)});if(s.hist.length>WIN+2)s.hist.shift()}};
 const COMMON={mode:'p',basic:0,tn:7200,tv:0,maxlim:0,manual:10,hyst:0.4,cycle:60,minOn:5,var:15,avail:65,ts:1,tp:2,noise:0.02,clcal:0,cldrift:0.5,phcal:0,phdrift:0.01,
-  phsp:7.4,phxp:0.5,phtn:0,phtv:0,phcyc:60,phmin:5,abs:70,ta:100,ca:200,tds:800,bwPct:5,bwDur:5,bwEvery:0,bicarbDose:1,srcTa:20,srcCa:20,srcTds:70,srcPh:7.2,evap:0.3,comp:'off',jetCl:0,jetAir:0,bAir:0};
+  phsp:7.4,phxp:0.5,phtn:0,phtv:0,phcyc:60,phmin:5,abs:70,ta:100,ca:200,tds:800,dil:5,bwPct:5,bwDur:5,bicarbDose:1,srcTa:20,srcCa:20,srcTds:70,srcPh:7.2,comp:'off',jetCl:0,jetAir:0,bAir:0};
 const DEF={
   // Fitted to all post-closure controller logs (Sep 2025 - Dec 2026) with tools/calibrate.js, tools/calibrate-ph.js and tools/calibrate-day.js.
   // Spa night window skips the daily 05:30 ProCal acid wash (21:00-05:00), pins cap to the weighed 18 g/min (1.08 kg/h), uses the fast
   // ProCal 10 L mixing chamber (dis 0.7 min), and adds jets-on aeration (jetAir +4.5x matching 4%->16% daytime acid jump) + stripping (jetCl 0.2).
-  spa:{...COMMON,sp:4.0,xp:6.5,vol:12,cap:1.08,td:11.1,dis:0.7,mix:7.2,tp:1.0,z0:0.12,k1:51.5,gb:4.7,jetCl:0.2,jetAir:4.5,temp:37,lo:3.0,hi:7.1,co2:8,ta:70,ca:220,tds:710,bwPct:12,bicarbDose:0.2,evap:0.4,kout:0.60,abs:60,phsp:7.55,phxp:0.5},
-  leisure:{...COMMON,sp:2.5,xp:3,vol:76,cap:3.20,td:7.4,dis:4.7,mix:5.9,tp:0.8,z0:0.32,k1:17.8,gb:4.4,bAir:0.04,temp:33,lo:1.0,hi:5.4,co2:10,ta:64,ca:225,tds:800,bwPct:5,bicarbDose:1.3,evap:0.4,kout:0.40,abs:85,phsp:7.5,phxp:0.5},
-  lap:{...COMMON,sp:2.5,xp:1,vol:660,cap:7.77,td:5.0,dis:8.6,mix:21.8,tp:1.5,z0:0.14,k1:7.4,gb:7.8,bAir:0.035,temp:30,lo:0.9,hi:5.9,co2:10,ta:110,ca:195,tds:850,bwPct:2,bicarbDose:11,evap:0.15,kout:0.04,abs:85,phsp:7.5,phxp:0.25}};
+  // Background dilution (dil %/day) inferred from Oct-Dec 2026 calcium & TDS steady-state medians (220/225/195 Ca, 745/800/890 TDS).
+  spa:{...COMMON,sp:4.0,xp:6.5,vol:12,cap:1.08,td:11.1,dis:0.7,mix:7.2,tp:1.0,z0:0.12,k1:51.5,gb:4.7,jetCl:0.2,jetAir:4.5,temp:37,lo:3.0,hi:7.1,co2:8,ta:70,ca:220,tds:745,dil:25,bwPct:12,bicarbDose:0.2,kout:0.60,abs:60,phsp:7.55,phxp:0.5},
+  leisure:{...COMMON,sp:2.5,xp:3,vol:76,cap:3.20,td:7.4,dis:4.7,mix:5.9,tp:0.8,z0:0.32,k1:17.8,gb:4.4,bAir:0.04,temp:33,lo:1.0,hi:5.4,co2:10,ta:64,ca:225,tds:800,dil:8.6,bwPct:5,bicarbDose:1.3,kout:0.40,abs:85,phsp:7.5,phxp:0.5},
+  lap:{...COMMON,sp:2.5,xp:1,vol:660,cap:7.77,td:5.0,dis:8.6,mix:21.8,tp:1.5,z0:0.14,k1:7.4,gb:7.8,bAir:0.035,temp:30,lo:0.9,hi:5.9,co2:10,ta:110,ca:195,tds:890,dil:4.6,bwPct:2,bicarbDose:11,kout:0.04,abs:85,phsp:7.5,phxp:0.25}};
 const META={spa:{name:'Spa',step:2,max:12},leisure:{name:'Leisure pool',step:5,max:60},lap:{name:'25 m pool',step:10,max:250}};
 const IDS=['spa','leisure','lap'];
 const MODES={p:'P-control',pid:'PID control',  '2p':'Two-point',manual:'Manual'};
@@ -506,9 +504,9 @@ const GROUPS=[
  {id:'ph',t:'pH control',sum:p=>`Set point ${p.phsp}, Xp ${p.phxp}, CO₂ ${p.co2} L/min, compensation ${p.comp}`,
   main:[['phsp','pH set point',0.05],['phxp','pH Xp (pH units)',0.1],['phtn','pH Tn (s, 0 = off)',60],['phtv','pH Tv (s, 0 = off)',10],['co2','CO₂ flow when open (L/min)',0.5],['comp','Cl probe pH compensation','comp']],
   adv:[['abs','CO₂ absorbed into water (%)',5],['phcyc','pH PWM cycle (s)',5],['phmin','pH Min. ON time (s)',1]]},
- {id:'bal',t:'Water balance, backwash & bicarb',sum:p=>`TA ${p.ta}, Ca ${p.ca}, TDS ${p.tds} mg/L; short backwash ${p.bwPct}%`,
-  main:[['ta','Total alkalinity (mg/L as CaCO₃)',5],['ca','Calcium hardness (mg/L as CaCO₃)',10],['tds','TDS (mg/L)',25],['bwPct','Short backwash volume (% of pool)',1],['bicarbDose','Bicarb dose per click (kg)',0.1]],
-  adv:[['bwDur','Backwash + top-up duration (min)',1],['bwEvery','Auto short backwash every (days, 0 = manual)',1],['srcTa','Makeup water TA (mg/L)',5],['srcCa','Makeup water Ca hardness (mg/L)',5],['srcTds','Makeup water TDS (mg/L)',10],['srcPh','Makeup water pH',0.1],['evap','Daily evaporation (% of pool/day)',0.1]]},
+ {id:'bal',t:'Water balance, backwash & bicarb',sum:p=>`TA ${p.ta}, Ca ${p.ca}, TDS ${p.tds} mg/L; dilution ${p.dil}%/day`,
+  main:[['ta','Total alkalinity (mg/L as CaCO₃)',5],['ca','Calcium hardness (mg/L as CaCO₃)',10],['tds','TDS (mg/L)',25],['dil','Background dilution (%/day)',0.5],['bwPct','Short backwash volume (% of pool)',1],['bicarbDose','Bicarb dose per click (kg)',0.1]],
+  adv:[['bwDur','Backwash + top-up duration (min)',1],['srcTa','Makeup water TA (mg/L)',5],['srcCa','Makeup water Ca hardness (mg/L)',5],['srcTds','Makeup water TDS (mg/L)',10],['srcPh','Makeup water pH',0.1]]},
  {id:'feed',t:'ProCal feeder',sum:p=>`${p.cap} kg/h of granules at ${p.avail}% available chlorine`,
   main:[['cap','Granule rate at 100% (kg/h)',0.1],['avail','Available chlorine (%)',1],['minOn','Min. ON time (s)',1]],
   adv:[['cycle','PWM cycle (s)',5],['var','Dose variation (±%)',5],['td','Transport delay (min)',1],['dis','Dissolution time (min)',1]]},
@@ -549,7 +547,7 @@ function buildForm(){
     if(k==='mode'||k==='comp'){p[k]=el.value;if(k==='mode')S[sel].clI=0}
     else{let v=parseFloat(el.value);if(isNaN(v)){el.value=p[k];return}
       if(k==='xp'||k==='phxp'||k==='vol')v=Math.max(0.01,v);else if(k==='cycle'||k==='phcyc')v=Math.max(5,v);else if(k==='bwDur')v=Math.max(0.5,v);else if(k==='bwPct')v=Math.max(0,Math.min(90,v));else if(!SIGNED.includes(k))v=Math.max(0,v);
-      p[k]=v;el.value=v;if(k==='clcal')S[sel].clErr=v/100;if(k==='phcal')S[sel].phErr=v;if(k==='ta')S[sel].alk=v/50;if(k==='ca')S[sel].ca=v;if(k==='tds')S[sel].tds=v;if(k==='bwEvery')S[sel].bwTimer=v>0?v*86400:0}
+      p[k]=v;el.value=v;if(k==='clcal')S[sel].clErr=v/100;if(k==='phcal')S[sel].phErr=v;if(k==='ta')S[sel].alk=v/50;if(k==='ca')S[sel].ca=v;if(k==='tds')S[sel].tds=v}
     save();refreshForm();refreshActions()})}
   $('calib').onclick=()=>{S[sel].clErr=0;S[sel].phErr=0;P[sel].clcal=0;P[sel].phcal=0;save();$('f-clcal').value=0;$('f-phcal').value=0;$('calib').textContent='Calibrated';setTimeout(()=>{const c=$('calib');if(c)c.textContent='Calibrate probes'},1500)};
   $('restart').onclick=()=>{warm(sel);acc=0;refreshActions()};
