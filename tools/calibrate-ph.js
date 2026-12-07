@@ -32,7 +32,8 @@ for(const id of process.argv.slice(2).filter(a=>!a.startsWith('--')).length?proc
     console.log(`   ${w.name} (${t.n} n): logged pH ${t.m.toFixed(3)}, acid ${t.u.toFixed(1)}%, SD ${t.s.toFixed(3)}  |  now: ${r0.m.toFixed(3)}, ${r0.u.toFixed(1)}%, ${r0.s.toFixed(3)}`);
   }
   let best=null;
-  for(const abs of [5,10,15,20,25,35,40,50,70,100,140])for(const kout of [.02,.03,.04,.06,.08,.1,.15,.2,.3,.4,.6,.8,1.2,1.8]){
+  // Inline CO2 diffusers realistically dissolve 30-100%; lower values (<30%) let cal-hypo dosing overpower the solenoid under probe drift.
+  for(const abs of [30,35,40,50,60,70,85,100])for(const kout of [.02,.03,.04,.06,.08,.1,.15,.2,.25,.3,.35,.4,.6,.8,1.2,1.8]){
     let c=0;const rs=[];
     for(const {w,t} of targs){
       const r=sim({...C.DEF[id],...w.set,mode:'p',comp:C.COMP,cldrift:0,phdrift:0,abs,kout},hrs);rs.push(r);

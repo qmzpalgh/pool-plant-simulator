@@ -1,8 +1,10 @@
 // A/B test over a simulated year: current controller settings vs the tuned ones, for one pool.
 // Both arms see exactly the same year: the same attendance, the same feeder variation and probe noise
 // (common random numbers), and the same weekly probe calibrations. Only the controller settings differ.
-// Usage: node tools/year-ab.js [pool] [--days 365] [--years 3] [--cl-price 5.00] [--co2-price 3.00]
+// Usage: node tools/year-ab.js [pool] [--days 365] [--years 3] [--cl-price 5.00] [--co2-price 3.00] [--real-probe]
 //   prices are $ per kg of granules and $ per kg of CO2. The defaults are placeholders: use your invoice prices.
+//   --real-probe replaces the ideal 0.5%/day linear drift with an AR(1) daily probe error fitted to the 7-week
+//   probe-vs-DPD slow-drift SDs from Pool_data_2019_onwards.xlsx (common random numbers across all arms).
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
@@ -13,6 +15,7 @@ const args=process.argv.slice(2);
 const opt=(k,d)=>{const i=args.indexOf('--'+k);return i>=0?Number(args[i+1]):d};
 const id=args.find(a=>!a.startsWith('--')&&isNaN(Number(a)))||'leisure';
 const DAYS=opt('days',365),YEARS=opt('years',3),PCL=opt('cl-price',5.00),PCO2=opt('co2-price',3.00),CAL=opt('cal-days',7);
+const REAL_PROBE=args.includes('--real-probe');
 const VAR=opt('variant',0),V=ctx.VAL_VARIANTS[VAR];
 // settings are always tuned on the as-modelled plant; --variant n (1-4) runs the year on a different version of the plant
 // --k1 n: share of chlorine loss that scales with the chlorine level (%/h). The background z0 is reduced to keep the
@@ -21,24 +24,31 @@ const K1=opt('k1',null),d0=ctx.DEF[id];
 const base=K1==null?d0:{...d0,k1:K1,z0:Math.max(0,d0.z0-(K1-d0.k1)/100*d0.sp)},plant=p=>V.f(p);
 
 // ---- the year's attendance: same for every arm ----
-// Day 0 is 1 January (a Thursday). The hourly shape is November 2026's average (BATHERS in index.html).
-// Weekend/weekday ratio and the day-to-day scatter (about 30%) are from the same counts; the seasonal swing
-// (+/-20%, busiest mid-January) is a guess, and November is assumed to be an average month.
-const WEEKEND={spa:0.83,leisure:1.84,lap:0.53};
+// Day 0 is 1 January (a Thursday). The hourly shape and weekend ratios are from 1,059 completed forms (19 Oct - 7 Dec 2026).
+// Seasonal swing (+/-20%, busiest mid-January) is a guess, and Oct-Dec is assumed to be an average period.
+const WEEKEND={spa:0.99,leisure:2.34,lap:0.74};
+// Observed slow probe-vs-DPD error SDs (fractional Cl, absolute pH) from 7-week pHlozone water tests (~260 pairs/pool)
+const PROBE_SD={spa:{cl:0.18,ph:0.10},leisure:{cl:0.19,ph:0.08},lap:{cl:0.22,ph:0.08}};
+function probeTrack(yearSeed){const r=ctx.mulberry32(yearSeed*104729+7),sd=PROBE_SD[id],rho=0.75,k=Math.sqrt(1-rho*rho);
+  const cl=[],ph=[];let ec=0,ep=0;
+  for(let d=0;d<DAYS;d++){ec=rho*ec+k*sd.cl*ctx.randnFrom(r);ep=rho*ep+k*sd.ph*ctx.randnFrom(r);
+    cl.push(Math.max(-0.5,Math.min(0.5,ec)));ph.push(Math.max(-0.35,Math.min(0.35,ep)))}return {cl,ph}}
 function attendance(yearSeed){const r=ctx.mulberry32(yearSeed*7919+1),f=[],k=WEEKEND[id],wd=7/(5+2*k);
   for(let d=0;d<DAYS;d++){const season=1+0.2*Math.cos(2*Math.PI*(d-15)/365),dw=(4+d)%7,dow=(dw===0||dw===6)?k*wd:wd;
     f.push(season*dow*Math.exp(0.28*ctx.randnFrom(r)-0.28*0.28/2))}return f}
 
 function runYear(p,yearSeed){
-  const f=attendance(yearSeed),s=ctx.newState(p,yearSeed),DT=ctx.DT,perDay=86400/DT;
-  for(let i=0;i<4*3600/DT;i++)ctx.step(s,p);           // warm-up, not counted
+  const f=attendance(yearSeed),pt=REAL_PROBE?probeTrack(yearSeed):null,qP=REAL_PROBE?{...p,cldrift:0,phdrift:0}:p;
+  const s=ctx.newState(qP,yearSeed),DT=ctx.DT,perDay=86400/DT;
+  for(let i=0;i<4*3600/DT;i++)ctx.step(s,qP);           // warm-up, not counted
   const kg0=s.dosed,co20=s.co2used;let n=0,sumC=0,sumPh=0,lo=0,hi=0,below2=0,below15=0,minC=99,phOut=0;const Cs=[],daily=[];
   for(let d=0;d<DAYS;d++){
-    if(d%CAL===0){s.clErr=(p.clcal||0)/100;s.phErr=p.phcal||0}   // routine probe calibration, both arms alike
+    if(REAL_PROBE){s.clErr=pt.cl[d];s.phErr=pt.ph[d]}
+    else if(d%CAL===0){s.clErr=(qP.clcal||0)/100;s.phErr=qP.phcal||0}   // routine probe calibration, both arms alike
     const dk=s.dosed;
     for(let i=0;i<perDay;i++){
       if(i%12===0){const h=Math.floor(i*DT/3600);s.b=ctx.BATHERS[id][h]*f[d]}
-      ctx.step(s,p);
+      ctx.step(s,qP);
       if(i%12===11){n++;sumC+=s.C;sumPh+=s.ph;if(s.C<p.lo)lo++;if(s.C>p.hi)hi++;if(s.C<2.0)below2++;if(s.C<1.5)below15++;minC=Math.min(minC,s.C);if(Math.abs(s.ph-p.phsp)>0.2)phOut++;if(n%5===0)Cs.push(s.C)}
     }
     daily.push(s.dosed-dk);
@@ -69,14 +79,14 @@ arms.push(['B3 pH matched',{...B,phsp:phB3}],['B4 + Cl SP '+spB4,{...B,phsp:phB3
 if(args.includes('--sweep')){
   const sps=args[args.indexOf('--sweep')+1].split(',').map(Number),hrs=x=>(x*24*DAYS).toFixed(0);
   const ref=runYear(plant(A),1001),refCost=ref.kg*PCL+ref.co2*PCO2;
-  console.log(`${id} set point sweep (plant: ${V.name}${K1==null?'':`, level-driven loss ${base.k1}%/h`}), ${DAYS} days, prices $${PCL}/kg granules, $${PCO2}/kg CO2`);
+  console.log(`${id} set point sweep (plant: ${V.name}${REAL_PROBE?', realistic probe drift':''}${K1==null?'':`, level-driven loss ${base.k1}%/h`}), ${DAYS} days, prices $${PCL}/kg granules, $${PCO2}/kg CO2`);
   console.log(`settings  SP    granules kg  CO2 kg   cost $   saving $   mean FC  FC 5%  FC min   h<1.0  h<1.5  h<2.0`);
   for(const [name,p] of [['now',A],['tuned',{...B,phsp:phB3}]])for(const sp of sps){
     const r=runYear(plant({...p,sp}),1001),c=r.kg*PCL+r.co2*PCO2;
     console.log(`${name.padEnd(8)} ${sp.toFixed(2)}  ${r.kg.toFixed(0).padStart(9)} ${r.co2.toFixed(0).padStart(8)} ${c.toFixed(0).padStart(8)} ${(refCost-c).toFixed(0).padStart(9)}    ${r.meanC.toFixed(2)}   ${r.p5.toFixed(2)}   ${r.minC.toFixed(2)}  ${hrs(r.lo).padStart(6)} ${hrs(r.below15).padStart(6)} ${hrs(r.below2).padStart(6)}`)}
   process.exit(0);
 }
-console.log(`${id} (plant: ${V.name}${K1==null?'':`, level-driven loss ${base.k1}%/h, background ${base.z0.toFixed(3)} mg/L/h`}):${DAYS} days x ${YEARS} simulated years, probes calibrated every ${CAL} days`);
+console.log(`${id} (plant: ${V.name}${REAL_PROBE?', realistic probe drift':''}${K1==null?'':`, level-driven loss ${base.k1}%/h, background ${base.z0.toFixed(3)} mg/L/h`}):${DAYS} days x ${YEARS} simulated years${REAL_PROBE?'':`, probes calibrated every ${CAL} days`}`);
 for(const [n,p] of arms)console.log(`  ${n.padEnd(17)} ${desc(p)}`);
 
 const cost=r=>r.kg*PCL+r.co2*PCO2;
