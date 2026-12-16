@@ -11,7 +11,7 @@ const ids=args.filter(a=>!a.startsWith('--'));const pools=ids.length?ids:['spa',
 const f=x=>Number(x).toPrecision(3);
 const set=s=>`Xp ${f(s.xp)}  Tn ${s.tn>0?Math.round(s.tn)+'s':'off'}  Tv ${s.tv>0?Math.round(s.tv)+'s':'off'}`;
 const rob=r=>`Ms ${isFinite(r.Ms)?r.Ms.toFixed(2):'cycles'} (worst version ${isFinite(r.worstMs)?r.worstMs.toFixed(2):'cycles'}), gain margin ${f(r.gm)}, phase margin ${r.pm.toFixed(0)}°`;
-const line=(label,r)=>`    ${label.padEnd(9)} ${set(r.settings)}   score ${f(r.J)}  unseen days ${f(r.val)}\n              ${rob(r.rob)}   [${r.evals} days simulated, ${r.rejected} rejected as not robust]`;
+const line=(label,r)=>`    ${label.padEnd(9)} ${set(r.settings)}   score ${f(r.J)}  unseen days ${f(r.val)}\n              ${rob(r.rob)}   [${r.evals} candidates tested, ${r.rejected} rejected as not robust]`;
 for(const id of pools){
   const p=ctx.DEF[id];if(!p){console.error('unknown pool',id);continue}
   const o=ctx.tunePool(id,p,cmp);
@@ -22,4 +22,8 @@ for(const id of pools){
     console.log(line('tuned',r));
     if(nd)console.log(line('no D',nd));
   }
+  const minutes=r=>[r.lo,r.hi,r.probeLo,r.probeHi].map(x=>(x*1440).toFixed(1)).join(' / ');
+  console.log('  Synthetic validation, minutes per day below / above alarms for water then probe. Original -> tuned');
+  o.cl.validation.per.forEach((r,i)=>console.log('    '+r.name.padEnd(25)+minutes(o.base.validation.per[i])+'  ->  '+minutes(r)));
+  if(id!=='spa')console.log('  Feeder rate is a fitted estimate. Verify independently before interpreting results.');
 }

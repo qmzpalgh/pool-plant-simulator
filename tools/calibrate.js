@@ -2,14 +2,29 @@
 // commissioning) by closed-loop behaviour at night (pools empty, no bather term): the real controller settings for each
 // post-closure regime (recovered from the logs) are run in the simulator, and its mean level, swing size, cycle rate and
 // mean output are matched simultaneously across regimes (weighted by sqrt(n), i.e. 1/SE).
-// Usage: node tools/calibrate.js [spa leisure lap] [--comp-on]
+// Usage: node tools/calibrate.js [spa leisure lap] [--comp-on] [--cap=leisure:1.40]
+// Supply independently measured kg/h to pin a feeder instead of estimating it.
 const {load}=require('./controller-data'),fs=require('fs'),vm=require('vm'),path=require('path');
 const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
 const defs=html.match(/(const COMMON=[\s\S]*?const DEF=[\s\S]*?\};)\s*\nconst META=/)[1];
 vm.runInThisContext(core+'\n'+defs+'\nglobalThis.DEF=DEF;');
 const POST_CLOSURE=f=>f.name>='2509'; // post-2025-closure normal operation (skips Aug 2025 commissioning)
+const fixedCap={spa:DEF.spa.cap};
+for(const opt of process.argv.slice(2).filter(a=>a.startsWith('--cap='))){
+  const match=opt.match(/^--cap=(spa|lap|leisure):([0-9.]+)$/);
+  if(!match||!(Number(match[2])>0))throw Error('Expected --cap=pool:kg_per_hour');
+  fixedCap[match[1]]=Number(match[2]);
+}
+for(const [id,rate] of Object.entries(fixedCap))DEF[id].cap=rate;
+const before=process.argv.find(x=>x.startsWith('--before='));
 const D=load(null,POST_CLOSURE);
+if(before){
+  const date=before.slice(9),cutoff=new Date(date+'T00:00:00');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(+cutoff))throw Error('Expected --before=YYYY-MM-DD');
+  for(const pool in D)D[pool]=D[pool].filter(r=>r.t<cutoff);
+  console.log('Fitting controller rows strictly before '+date+'. Historical defaults and attendance still come from the original fit.');
+}
 // The chlorine probe's pH compensation has been OFF on all three pools (confirmed by the plant operator), so the reading follows pH.
 // --comp-on runs the same fit with it on, for comparison.
 const COMP=process.argv.includes('--comp-on')?'on':'off';
@@ -61,14 +76,18 @@ const nm=(f,x0,sc,it)=>{const n=x0.length;let S=[x0.slice()];for(let i=0;i<n;i++
 const LIM={cap:[.3,200],td:[1,35],lam:[.15,3],z0:[.01,4],k1:[.1,60]};
 const clampv=(k,v)=>Math.min(LIM[k][1],Math.max(LIM[k][0],v));
 function plantFrom(id,x,regSet){const b=DEF[id],lam=clampv('lam',Math.exp(x[2]));
-  return {...b,...regSet,mode:'p',comp:COMP,cap:clampv('cap',Math.exp(x[0])),td:clampv('td',Math.exp(x[1])),dis:b.dis*lam,mix:b.mix*lam,tp:b.tp*lam,z0:clampv('z0',Math.exp(x[3])),k1:clampv('k1',Math.exp(x[4])),cldrift:0,phdrift:0,var:15}}
+  return {...b,...regSet,mode:'p',comp:COMP,cap:fixedCap[id]??clampv('cap',Math.exp(x[0])),td:clampv('td',Math.exp(x[1])),dis:b.dis*lam,mix:b.mix*lam,tp:b.tp*lam,z0:clampv('z0',Math.exp(x[3])),k1:clampv('k1',Math.exp(x[4])),cldrift:0,phdrift:0,var:15}}
 function objOne(t,st,sp){const e=(a,b,w)=>((a-b)/w)**2;return e(st.m,t.m,0.15*sp)+e(st.s,t.s,0.15*t.s+0.05)+e(st.u,t.u,0.25*t.u+1)+e(st.pk,t.pk,0.25*t.pk+0.1)}
-module.exports={POST_CLOSURE,COMP,D,REGIMES,cleanU,logNights,targets,simStats,plantFrom,objOne,DEF,nm,mean,sd,med};
+module.exports={DT,step,newState,POST_CLOSURE,COMP,D,REGIMES,cleanU,logNights,targets,simStats,plantFrom,objOne,DEF,nm,mean,sd,med};
 if(require.main===module){
   const list=process.argv.slice(2).filter(a=>!a.startsWith('--')).length?process.argv.slice(2).filter(a=>!a.startsWith('--')):['spa','leisure','lap'];
   for(const id of list){
-    const targs=targets(id),wSum=targs.reduce((a,x)=>a+Math.sqrt(x.t.n),0),totN=targs.reduce((a,x)=>a+x.t.n,0),hrs=id==='spa'?8:9;
+    const targs=targets(id).filter(x=>x.t.n>0),wSum=targs.reduce((a,x)=>a+Math.sqrt(x.t.n),0),totN=targs.reduce((a,x)=>a+x.t.n,0),hrs=id==='spa'?8:9;
     console.log(`\n== ${id}: ${totN} clean post-closure nights (${hrs}h window) across ${targs.length} regime${targs.length>1?'s':''} (comp ${COMP})`);
+    if(!totN){console.log("   No clean nights for a fit");continue}
+    console.log(fixedCap[id]?`   Fixed feeder rate ${fixedCap[id]} kg/h`:
+      '   Feeder is an estimate only. Supply --cap='+id+':kg_per_hour to fix a measured rate.');
+    if(!fixedCap[id]&&targs.length===1)console.log('   Four summary statistics cannot identify five parameters uniquely.');
     for(const {w,t} of targs){
       const d0=simStats({...DEF[id],...w.set,mode:'p',comp:COMP,cldrift:0,phdrift:0},[11,29],hrs);
       console.log(`   ${w.name} (${t.n} n): logged mean ${t.m.toFixed(2)}, SD ${t.s.toFixed(2)}, out ${t.u.toFixed(1)}%, pk/h ${t.pk.toFixed(2)}  |  now: ${d0.m.toFixed(2)}, ${d0.s.toFixed(2)}, ${d0.u.toFixed(1)}%, ${d0.pk.toFixed(2)}`);
@@ -76,7 +95,13 @@ if(require.main===module){
     const f=x=>{let c=0;for(const {w,t} of targs)c+=(Math.sqrt(t.n)/wSum)*objOne(t,simStats(plantFrom(id,x,w.set),[11,29],hrs),w.set.sp);return c};
     let best=null;const b=DEF[id];
     const starts=[[b.cap,b.td,1,b.z0,b.k1],[id==='spa'?1.08:2.5,10,.8,.3,15],[id==='spa'?1.5:4.0,6,1.2,.15,25],[id==='spa'?0.8:1.5,14,.5,.5,8],[id==='lap'?3.0:b.cap*.5,8,1,.05,5]];
-    for(const st of starts){const r=nm(f,st.map(Math.log),[.4,.4,.4,.6,.6],180);if(!best||r.f<best.f)best=r}
+    // Remove fixed dimensions from the search simplex.
+    const offset=fixedCap[id]?1:0;
+    const expand=x=>offset?[Math.log(fixedCap[id]),...x]:x;
+    for(const st of starts){
+      const r=nm(x=>f(expand(x)),st.slice(offset).map(Math.log),[.4,.4,.4,.6,.6].slice(offset),180);
+      if(!best||r.f<best.f)best={...r,x:expand(r.x)};
+    }
     const p=plantFrom(id,best.x,REGIMES[id][0].set);
     console.log(`   fit (cost ${best.f.toFixed(3)}): cap ${p.cap.toFixed(2)}, td ${p.td.toFixed(1)}, dis ${p.dis.toFixed(1)}, mix ${p.mix.toFixed(1)}, tp ${p.tp.toFixed(1)}, z0 ${p.z0.toFixed(2)}, k1 ${p.k1.toFixed(1)}`);
     for(const {w,t} of targs){const s=simStats(plantFrom(id,best.x,w.set),[11,29,47],hrs);

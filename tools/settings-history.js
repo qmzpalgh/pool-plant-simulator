@@ -14,9 +14,9 @@ for(const ym of months){const r=c.load(root,f=>f.name.startsWith(ym)&&f.pool===p
   for(const x of r){const k=x.t.getFullYear()+'-'+String(x.t.getMonth()+1).padStart(2,'0')+'-'+String(x.t.getDate()).padStart(2,'0');(by[k]??=[]).push(x)}
   for(const k in by){const a=by[k];
     const pts=loop==='cl'?a.filter(x=>x.cl!=null&&x.cl>0.05&&x.cl<9.9&&x.ucl!=null&&x.ucl>0&&x.ucl<100&&Math.abs(x.ucl-x.cl)>0.001).map(x=>[x.cl,x.ucl])
-                         :a.filter(x=>x.ph!=null&&x.ph>6&&x.uph!=null&&x.uph<0&&x.uph>-100).map(x=>[x.ph,-x.uph]);
+                         :a.filter(x=>x.ph!=null&&x.ph>6&&x.uph!=null&&x.uph<0&&x.uph>-100).map(x=>[x.ph,x.uph]); // signed acid output falls as pH rises
     const f=ols(pts.map(p=>p[0]),pts.map(p=>p[1]));
-    const d={day:k,rows:a.length,pts:pts.length,meanOut:+mean(a.map(x=>loop==='cl'?x.ucl:-x.uph).filter(v=>v!=null&&isFinite(v))).toFixed(1)};
+    const d={day:k,rows:a.length,pts:pts.length,meanOut:+mean(a.map(x=>loop==='cl'?x.ucl:x.uph==null?null:-x.uph).filter(v=>v!=null&&isFinite(v))).toFixed(1)};
     if(f&&f.b<0){d.xp=100/-f.b;d.sp=f.a/-f.b;d.r2=f.r2}days.push(d)}}
 days.sort((p,q)=>p.day<q.day?-1:1);
 // runs of days with the same settings (clean P fit, r2 >= 0.97)

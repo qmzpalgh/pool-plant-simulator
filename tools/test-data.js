@@ -35,19 +35,20 @@ for(const [pool,f] of Object.entries(FILES)){
     if(phP===0){phP=null;if(temp===0||temp==null)clP=null}if(temp===0)temp=null;
     const to=poolByTemp(temp,pool)||pool;
     tests.push({t,file:pool,pool:to,moved:to!==pool,fc:fixCl(num(x[ix('Free Chlorine')])),
-      tc:num(x[ix('Total Chlorine')]),cc:num(x[ix('Combined Chlorine')]),ph,phP,clP,temp,note:x[ix('Note')]||''})}
+      tc:num(x[ix('Total Chlorine')]),cc:num(x[ix('Combined Chlorine')]),ph,phP,clP,temp})}
 }
 tests.sort((a,b)=>a.t-b.t);
 // the same test logged twice (once under the wrong pool and once under the right one): same pool, same readings, within 40 min
 for(let i=tests.length-1;i>0;i--)for(let j=i-1;j>=0&&tests[i].t-tests[j].t<40*60e3;j--){const a=tests[i],b=tests[j];
-  if(a.pool===b.pool&&a.fc!=null&&a.fc===b.fc&&a.clP===b.clP){tests.splice(i,1);break}}
-// "Trust but verify": when a result looks wrong, the duty manager retests straight away. A retest within an hour replaces
-// the first test when the probe, read at the first test, sides with the retest by more than 0.5 mg/L. Without a probe
-// reading to referee, both stay: the water really can change fast (shock dosing, a fault clearing).
-const superseded=[];
-for(let i=0;i<tests.length;i++){const a=tests[i];if(a.fc==null||a.clP==null)continue;
+  if(a.file!==b.file&&a.pool===b.pool&&a.fc!=null&&a.fc===b.fc&&a.clP===b.clP&&a.ph===b.ph&&a.phP===b.phP){tests.splice(i,1);break}}
+// A retest can reflect genuine change. Flag disagreement without letting the
+// probe under investigation decide which independent measurement is retained.
+const flaggedRetests=[];
+for(let i=0;i<tests.length;i++){
+  const a=tests[i];if(a.fc==null)continue;
   const b=tests.slice(i+1).find(x=>x.pool===a.pool&&x.fc!=null&&x.t-a.t<=60*60e3);
-  if(b&&Math.abs(b.fc-a.clP)+0.5<Math.abs(a.fc-a.clP)){superseded.push({a,b});a.fc0=a.fc;a.fc=null;a.tc=null}}
+  if(b&&Math.abs(b.fc-a.fc)>0.5)flaggedRetests.push({a,b});
+}
 
 // ---------- bathers: leisure = Leisure Recreation + Leisure GOswim + Toddler (same body of water) ----------
 const bfile=fs.readdirSync(path.join(root,'Bather Data')).find(n=>n.endsWith('.csv'));
@@ -59,7 +60,8 @@ const bathers=br.slice(1).map(x=>{const t=when(x[0]||'');const g=n=>num(x[bi(n)]
 // ---------- helpers ----------
 const q=(a,p)=>{const s=a.slice().sort((x,y)=>x-y);if(!s.length)return NaN;const i=p*(s.length-1),lo=Math.floor(i);return s[lo]+(s[Math.ceil(i)]-s[lo])*(i-lo)};
 const mean=a=>a.reduce((s,v)=>s+v,0)/a.length,sd=a=>{const m=mean(a);return Math.sqrt(a.reduce((s,v)=>s+(v-m)**2,0)/(a.length-1))};
-const f2=v=>v!=null&&isFinite(v)?v.toFixed(2):'-',p2=n=>String(n).padStart(2,'0'),ts=d=>`${p2(d.getDate())}-Nov ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+const f2=v=>v!=null&&isFinite(v)?v.toFixed(2):'-',p2=n=>String(n).padStart(2,'0'),dateKey=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`,
+  ts=d=>`${dateKey(d)} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 // robust spread: 1.4826 x median absolute deviation, which equals the SD for clean normal data but ignores outliers
 const rsd=a=>{const m=q(a,.5);return 1.4826*q(a.map(v=>Math.abs(v-m)),.5)};
 const ALARM={spa:[3.0,7.1],leisure:[1.0,5.4],main:[0.9,5.9]},SP={spa:4.2,leisure:2.5,main:2.5};
@@ -73,8 +75,8 @@ for(const pool of ['leisure','main','spa']){
   const d=pairs.map(r=>r.clP-r.fc),fc=fcRows.map(r=>r.fc),[lo,hi]=ALARM[pool];
   console.log(`\n== ${pool}  (controller set point ${SP[pool]}, alarms ${lo} and ${hi})`);
   console.log(`  ${rows.length} rows, ${rows.filter(r=>r.moved).length} moved in from another pool's file`);
-  const sup=superseded.filter(x=>x.a.pool===pool);
-  console.log(`  replaced by a retest within the hour: ${sup.map(x=>`${ts(x.a.t)} ${f2(x.a.fc0)}->${f2(x.b.fc)}`).join(', ')||'none'}`);
+  const flagged=flaggedRetests.filter(x=>x.a.pool===pool);
+  console.log(`  differing retests within one hour (both retained): ${flagged.map(x=>`${ts(x.a.t)} ${f2(x.a.fc)} -> ${ts(x.b.t)} ${f2(x.b.fc)}`).join(', ')||'none'}`);
   console.log(`  DPD free chlorine, ${fc.length} tests: mean ${f2(mean(fc))}, median ${f2(q(fc,.5))}, 5-95% ${f2(q(fc,.05))}-${f2(q(fc,.95))}, min ${f2(Math.min(...fc))}, max ${f2(Math.max(...fc))}`);
   console.log(`    below ${lo}: ${fc.filter(v=>v<lo).length} tests (${(100*fc.filter(v=>v<lo).length/fc.length).toFixed(1)}%), above ${hi}: ${fc.filter(v=>v>hi).length} (${(100*fc.filter(v=>v>hi).length/fc.length).toFixed(1)}%)`);
   console.log(`  probe minus DPD, ${pairs.length} pairs (faults left out): mean ${f2(mean(d))}, SD ${f2(sd(d))}, 5-95% ${f2(q(d,.05))} to ${f2(q(d,.95))}, |gap| > 0.5 in ${(100*d.filter(v=>Math.abs(v)>0.5).length/d.length).toFixed(0)}% of pairs`);
@@ -93,10 +95,10 @@ for(const pool of ['leisure','main','spa']){
   let num1=0,den=0;for(let i=0;i<g.length;i++){den+=(g[i]-gm)**2;if(i)num1+=(g[i]-gm)*(g[i-1]-gm)}const r1=num1/den;
   const roll=g.map((v,i)=>q(g.slice(Math.max(0,i-1),i+2),.5)),slow=sd(roll),fast=sd(g.map((v,i)=>v-roll[i]));
   console.log(`    persistence: lag-1 correlation of the gap ${f2(r1)} (0 = pure scatter, near 1 = slow drift); slow part SD ${f2(slow)}, fast part SD ${f2(fast)}`);
-  const byDay={};for(const r of pairs){const k=r.t.getDate();(byDay[k]=byDay[k]||[]).push(r.clP-r.fc)}
+  const byDay={};for(const r of pairs){const k=dateKey(r.t);(byDay[k]=byDay[k]||[]).push(r.clP-r.fc)}
   console.log(`    daily median gap: ${Object.entries(byDay).map(([k,a])=>`${k}:${a.length>1?(q(a,.5)>=0?'+':'')+q(a,.5).toFixed(1):'.'}`).join(' ')}`);
   // retests: two DPD tests in the same pool within an hour, a rough upper bound on how repeatable a DPD test is
-  const rt=[];for(let i=1;i<fcRows.length;i++){const a=fcRows[i-1],c=fcRows[i];if(c.t-a.t<=60*60e3)rt.push(`${ts(a.t).slice(7)} ${f2(a.fc)}->${f2(c.fc)}`)}
+  const rt=[];for(let i=1;i<fcRows.length;i++){const a=fcRows[i-1],c=fcRows[i];if(c.t-a.t<=60*60e3)rt.push(`${ts(a.t)} ${f2(a.fc)}->${f2(c.fc)}`)}
   console.log(`    DPD retests within 1 h: ${rt.join(', ')||'none'}`);
   const pp=rows.filter(r=>r.ph!=null&&r.phP!=null&&r.ph>6&&r.ph<9),dp=pp.map(r=>r.phP-r.ph);
   console.log(`  pH, ${pp.length} pairs: test kit mean ${f2(mean(pp.map(r=>r.ph)))} (5-95% ${f2(q(pp.map(r=>r.ph),.05))}-${f2(q(pp.map(r=>r.ph),.95))}), probe mean ${f2(mean(pp.map(r=>r.phP)))} (5-95% ${f2(q(pp.map(r=>r.phP),.05))}-${f2(q(pp.map(r=>r.phP),.95))}); probe minus kit mean ${f2(mean(dp))}, SD ${f2(sd(dp))}`);
@@ -104,10 +106,10 @@ for(const pool of ['leisure','main','spa']){
   console.log(`  combined chlorine (total - free), ${cc.length} tests: mean ${f2(mean(cc))}, 95% ${f2(q(cc,.95))}, negative (test noise) in ${cc.filter(v=>v<0).length}`);
   const F=rows.filter(fault);
   console.log(`  probe faults (probe < 40% of DPD with DPD > 1.5): ${F.length}`);
-  for(const r of F)console.log(`    ${ts(r.t)}  DPD ${f2(r.fc)}  probe ${f2(r.clP)}  pH kit ${f2(r.ph)}  ${r.note.slice(0,70)}`);
+  for(const r of F)console.log(`    ${ts(r.t)}  DPD ${f2(r.fc)}  probe ${f2(r.clP)}  pH kit ${f2(r.ph)}`);
   // what happens after a fault: the next tests
   for(const r of F){const nx=rows.filter(x=>x.t>r.t&&x.t-r.t<10*3600e3&&x.fc!=null).slice(0,3);
-    if(nx.length)console.log(`      then: ${nx.map(x=>`${ts(x.t).slice(6)} DPD ${f2(x.fc)} probe ${f2(x.clP)}`).join(';  ')}`)}
+    if(nx.length)console.log(`      then: ${nx.map(x=>`${ts(x.t)} DPD ${f2(x.fc)} probe ${f2(x.clP)}`).join(';  ')}`)}
   if(showRows&&pool==='leisure')for(const r of rows)console.log(`    ${ts(r.t)} ${r.moved?'(from '+r.file+')':''} FC ${f2(r.fc)} probe ${f2(r.clP)} pH ${f2(r.ph)}/${f2(r.phP)} T ${f2(r.temp)} ${fault(r)?'FAULT':''}`);
 }
 

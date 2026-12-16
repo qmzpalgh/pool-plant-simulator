@@ -25,8 +25,9 @@ function sim(p,hrs=9){const m=[],u=[],sv=[];for(const s0 of [11,29]){const s=new
   m.push(C.mean(ph));u.push(C.mean(us));sv.push(C.sd(ph))}
   return {m:C.mean(m),u:C.mean(u),s:C.mean(sv)}}
 for(const id of process.argv.slice(2).filter(a=>!a.startsWith('--')).length?process.argv.slice(2).filter(a=>!a.startsWith('--')):['spa','leisure','lap']){
-  const targs=PH_REGS[id].map(w=>({w,t:logged(id,w)})),wSum=targs.reduce((a,x)=>a+Math.sqrt(x.t.n),0),totN=targs.reduce((a,x)=>a+x.t.n,0),hrs=id==='spa'?8:9;
+  const targs=PH_REGS[id].map(w=>({w,t:logged(id,w)})).filter(x=>x.t.n>0),wSum=targs.reduce((a,x)=>a+Math.sqrt(x.t.n),0),totN=targs.reduce((a,x)=>a+x.t.n,0),hrs=id==='spa'?8:9;
   console.log(`\n== ${id}: ${totN} clean post-closure nights (${hrs}h window, comp ${C.COMP})`);
+  if(!totN){console.log("   No clean nights for a fit");continue}
   for(const {w,t} of targs){
     const r0=sim({...C.DEF[id],...w.set,mode:'p',comp:C.COMP,cldrift:0,phdrift:0},hrs);
     console.log(`   ${w.name} (${t.n} n): logged pH ${t.m.toFixed(3)}, acid ${t.u.toFixed(1)}%, SD ${t.s.toFixed(3)}  |  now: ${r0.m.toFixed(3)}, ${r0.u.toFixed(1)}%, ${r0.s.toFixed(3)}`);

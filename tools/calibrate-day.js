@@ -12,14 +12,15 @@ function logged(id,w){const r=C.D[id],days={};
     us.push({u:C.mean(u),c:C.mean(a.map(x=>x.cl)),s:C.sd(a.map(x=>x.cl))})}
   if(!us.length)return {n:0,u:NaN,c:NaN,s:NaN};
   return {n:us.length,u:C.med(us.map(x=>x.u)),c:C.med(us.map(x=>x.c)),s:C.med(us.map(x=>x.s))}}
-function sim(id,p){const us=[],cs=[],ss=[];for(const s0 of [11,29,47]){const s=newState(p,s0),u1=[],c1=[];
-  for(let i=0;i<48*3600/5;i++){if(i%12===0)s.b=BATHERS[id][Math.floor((i*5/3600)%24)];step(s,p);
+function sim(id,p){const us=[],cs=[],ss=[];for(const s0 of [11,29,47]){const s=newState(p,s0),u1=[],c1=[],days=[attendanceDay(id,s0),attendanceDay(id,s0+1)];
+  for(let i=0;i<48*3600/5;i++){if(i%12===0)s.b=days[Math.floor(i*5/86400)][(i/12)%1440];step(s,p);
     if(i>=24*3600/5){const h=(i*5/3600)%24;if(h>=9&&h<19&&i%60===0){u1.push(s.u);c1.push(s.probe)}}}
   us.push(C.mean(u1));cs.push(C.mean(c1));ss.push(C.sd(c1))}return {u:C.mean(us),c:C.mean(cs),s:C.mean(ss)}}
 if(require.main===module)for(const id of process.argv.slice(2).filter(a=>!a.startsWith('--')).length?process.argv.slice(2).filter(a=>!a.startsWith('--')):['spa','leisure','lap']){
   const targs=C.REGIMES[id].map(w=>({w,t:logged(id,w)})).filter(x=>x.t.n>=5);
   const wSum=targs.reduce((a,x)=>a+Math.sqrt(x.t.n),0),totD=targs.reduce((a,x)=>a+x.t.n,0);
   console.log(`\n== ${id}: ${totD} clean post-closure days across ${targs.length} regime${targs.length>1?'s':''} (comp ${C.COMP})`);
+  if(!totD){console.log("   Insufficient data for a fit");continue}
   const evalGb=gb=>{let err=0;const res=[];for(const {w,t} of targs){
     const r=sim(id,{...C.DEF[id],...w.set,mode:'p',comp:C.COMP,cldrift:0,phdrift:0,gb});res.push(r);err+=(Math.sqrt(t.n)/wSum)*(r.u-t.u)}return {err,res}};
   let lo=0,hi=40;for(let i=0;i<14;i++){const mid=(lo+hi)/2;if(evalGb(mid).err<0)lo=mid;else hi=mid}
