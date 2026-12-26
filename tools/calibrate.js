@@ -10,7 +10,8 @@ const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
 const defs=html.match(/(const COMMON=[\s\S]*?const DEF=[\s\S]*?\};)\s*\nconst META=/)[1];
 vm.runInThisContext(core+'\n'+defs+'\nglobalThis.DEF=DEF;');
 const POST_CLOSURE=f=>f.name>='2509'; // post-2025-closure normal operation (skips Aug 2025 commissioning)
-const fixedCap={spa:DEF.spa.cap};
+// The logs so far predate the late-December 2026 spout change: 18 g/min and no basic load.
+const fixedCap={spa:1.08};DEF.spa.basic=0;
 for(const opt of process.argv.slice(2).filter(a=>a.startsWith('--cap='))){
   const match=opt.match(/^--cap=(spa|lap|leisure):([0-9.]+)$/);
   if(!match||!(Number(match[2])>0))throw Error('Expected --cap=pool:kg_per_hour');

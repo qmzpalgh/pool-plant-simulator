@@ -10,7 +10,7 @@ node tools/tune.js
 node tools/year-ab.js spa --years 1 --real-probe
 ```
 
-The tuner searches for pH settings first, then chlorine. It scores the complete original and final configurations separately. The optional comparison without derivative control disables it on both loops. The displayed stability limit applies to the nominal model. The worst Ms shows how close the other training variants came to instability.
+The tuner searches for pH settings first, then chlorine. It scores the complete original and final configurations separately. Tn and Tv are whole seconds, up to the controller's 9,999. The optional comparison without derivative control disables it on both loops. The displayed stability limit applies to the nominal model. The worst Ms shows how close the other training variants came to instability.
 
 Use the results to investigate behaviour. A lower search score can coincide with **more time outside the alarms** on validation days. Review both water and probe excursions before drawing conclusions. Hardware behaviour and fitted parameters still require checks against site records.
 
@@ -50,6 +50,6 @@ The date cutoff excludes later controller rows from a new fit. The checked-in de
 
 Replay uses the model's own controller with historical settings when available, four hours of warm-up and a fixed seed. It compares the simulated probes with all available readings, including faults. It holds head counts for at most 45 minutes, reports coverage and assumes zero attendance for uncovered periods. Check gaps against opening times. Use the hand tests to distinguish instrument error from actual water excursions.
 
-The spa rate is pinned to the recorded measurement of 1.08 kg/h. The other feed rates are estimates. To pin an independent measurement, use `--cap=POOL:KG_PER_HOUR` in calibration and replay. Relay records, calibration times, water meters, actual jet runtime and chemical usage would further constrain the model.
+For the logs up to December 2026 the spa rate is pinned to the measurement of 1.08 kg/h. The app now starts from the later catch test of about 0.6 kg/h. The other feed rates are estimates. To pin an independent measurement, use `--cap=POOL:KG_PER_HOUR` in calibration and replay. Relay records, calibration times, water meters, actual jet runtime and chemical usage would further constrain the model.
 
 See [CLAUDE.md](CLAUDE.md) for equipment details and historical fits.

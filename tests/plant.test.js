@@ -9,7 +9,7 @@ const html=read('index.html');
 const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
 const defs=html.slice(html.indexOf('const COMMON='),html.indexOf('const META='));
 const model=new Function(core+'\n'+defs+'\nreturn {DEF,DT,step,newState,pwm,calibrateProbes,alarmSummary,'+
-  'attendanceDay,BATHERS,testAttendance,challenge,evaluate,tunePool,VAL_VARIANTS,VAL_SEEDS,withSettings};')();
+  'attendanceDay,BATHERS,testAttendance,challenge,evaluate,tunePool,VAL_VARIANTS,VAL_SEEDS,withSettings,enterable,settingsOf,T_MAX};')();
 const {DEF,DT,step,newState}=model;
 function advance(s,p,seconds){
   for(let t=0;t<seconds;t+=DT)step(s,p);
@@ -124,4 +124,40 @@ test('day replay retains controller faults and reports attendance coverage',()=>
   assert.equal(r.covered,60);assert.equal(r.batherHours,2);
   assert.equal(r.clRows,2);assert.equal(r.phRows,1);
   assert.throws(()=>replay(model,DEF.spa,rows,()=>null,start),/No head count/);
+});
+
+test('Tn and Tv are whole seconds within what the controller accepts',()=>{
+  assert.equal(model.T_MAX,9999);
+  assert.deepEqual(model.enterable({xp:4.6649,tn:15432.4,tv:12000}),{xp:4.66,tn:9999,tv:9999});
+  assert.deepEqual(model.enterable({xp:0.001,tn:0,tv:2.9}),{xp:0.01,tn:0,tv:0});
+  assert.equal(model.settingsOf('cl',{kp:10,ki:1e-4,kd:1e-3}).tn,9999); // an unwanted integral goes to the limit, not to off
+  const t=model.tunePool('lap',{...DEF.lap},false);
+  for(const s of [t.ph.settings,t.cl.settings,t.ph.textbook.settings,t.cl.textbook.settings])for(const v of [s.tn,s.tv])
+    assert.ok(Number.isInteger(v)&&v>=0&&v<=9999);
+  assert.equal(t.cl.settings.tn,9999);
+  assert.equal(t.final.tn,t.cl.settings.tn);
+});
+
+test('only the HOCl share of a chlorine dose moves pH, and using it up undoes the rise',()=>{
+  const p={...DEF.spa,dil:0,mode:'manual',manual:0,z0:0,k1:0,co2:0,kout:0,cldrift:0,phdrift:0,maintain:'manual'};
+  const s=newState(p,1);s.mx=p.vol; // 1 mg/L
+  advance(s,p,6*3600);
+  assert.ok(Math.abs(s.C-5)<1e-6);
+  // hand calculation: equilibrium of TA, total carbonate and total chlorine
+  const pK1=6.58-0.0092*p.temp,K=p.temp+273.15,pKa=3000/K-10.0686+0.0253*K,o=(c,ph)=>c/70.9*(1-1/(1+10**(ph-pKa)));
+  const b0=p.ta/50-o(4,7.55),ct=b0+b0/10**(7.55-pK1);let ph=7.55;
+  for(let i=0;i<200;i++){const b=p.ta/50+1/70.9-o(5,ph);ph=0.5*ph+0.5*(pK1+Math.log10(b/(ct-b)))}
+  assert.ok(Math.abs(s.ph-ph)<1e-3,`${s.ph} against ${ph}`);
+  p.k1=20;advance(s,p,36000);const c=s.C;p.k1=0;
+  const b=p.ta/50+(c-4)/70.9;
+  assert.ok(Math.abs(s.alk-b)<1e-6);
+});
+
+test('the spa as run in late December sits near set point and stays above the low alarm',()=>{
+  const p={...DEF.spa,cldrift:0,phdrift:0},s=newState(p,1);let empty=0,low=9;
+  advance(s,p,6*3600);
+  for(let i=0;i<360;i++){advance(s,p,60);empty+=s.probe/360}
+  s.b=3;for(let i=0;i<20;i++){advance(s,p,60);low=Math.min(low,s.probe)}
+  s.b=0;for(let i=0;i<60;i++){advance(s,p,60);low=Math.min(low,s.probe)}
+  assert.ok(Math.abs(empty-4)<0.25);assert.ok(low>3);
 });
